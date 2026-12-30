@@ -1,0 +1,51 @@
+[workspace]
+members = ["platform/windows", "platform/shell", "platform/setup"]
+resolver = "3"
+
+[package]
+name = "qingbox"
+default-run = "qingbox"
+version = "1.0.1"
+edition = "2024"
+rust-version = "1.94"
+description = "轻匣 · 本地压缩与解压工具"
+
+[dependencies]
+crc32fast = "1.5"
+rpassword = "7"
+atlas-fs-core = "=26.2.0-b"
+atlas-iso9660 = "=26.2.0-a"
+atlas-wim = "=26.2.0-a"
+delharc = { version = "0.7", features = ["lhx"] }
+image = { version = "0.25.10", default-features = false, features = ["png","jpeg"] }
+anyhow = "1.0"
+bzip2 = "0.6"
+cab = "0.6"
+eframe = { version = "0.33.3", default-features = false, features = ["default_fonts", "glow"] }
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
+rars = { version = "0.13.6", default-features = false, features = ["cjk-names", "encryption"] }
+rfd = { version = "0.18", default-features = false }
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["bzip2", "ppmd", "deflate", "compress", "aes256", "zstd"] }
+tar = { version = "0.4", default-features = false }
+tempfile = "3"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64", "bzip2", "lzma", "xz", "aes-crypto", "zstd"] }
+encoding_rs = "0.8"
+fs4 = { version = "1", default-features = false }
+zeroize = "1"
+zstd = { version = "0.14", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+qingbox-windows = { path = "platform/windows" }
+qingbox-shell = { path = "platform/shell" }
+winreg = { version = "0.56", features = ["transactions"] }
+
+[profile.release]
+opt-level = 3
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[build-dependencies]
+winresource = "0.1"

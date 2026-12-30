@@ -1,0 +1,1 @@
+https://github.com/oconnor663/blake2_simd/tree/47714dc3c424e82213d7f2eb4a833e3843017be5

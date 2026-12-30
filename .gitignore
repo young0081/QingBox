@@ -1,0 +1,40 @@
+# The public tree contains only source files and inputs needed to build the software.
+*
+!*/
+!/.gitignore
+!/Cargo.toml
+!/Cargo.lock
+!/build.rs
+!/src/**/*.rs
+!/src/explorer/modern.ps1
+!/platform/**/Cargo.toml
+!/platform/**/*.rs
+!/platform/shell/AppxManifest.xml
+!/platform/setup/src/finish.ps1
+!/tests/*.rs
+!/examples/benchmark.rs
+
+# Embedded artwork and resources distributed by the installer.
+!/assets/qingbox.ico
+!/assets/qingbox.png
+!/assets/unpack.png
+!/docs/使用说明.txt
+
+# Build and packaging scripts, including required third-party notices.
+!/scripts/dev.ps1
+!/scripts/release.ps1
+!/scripts/package.ps1
+!/scripts/menu-package.ps1
+!/scripts/setup.ps1
+!/scripts/setup-payload.py
+!/scripts/deliver.py
+!/scripts/notices.py
+!/scripts/licenses/*/LICENSE
+!/scripts/licenses/*/LICENSE-APACHE
+!/scripts/licenses/*/LICENSE-MIT
+!/scripts/licenses/*/source.txt
+
+.*/
+target/
+dist/
+__pycache__/
