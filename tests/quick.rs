@@ -2,6 +2,47 @@ use qingbox::{Action, Progress, create_zip, process};
 use std::fs;
 
 #[test]
+fn quick_progress_uses_actual_nested_file_sizes_in_both_directions() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("示例");
+    fs::create_dir_all(folder.join("子目录")).unwrap();
+    fs::write(folder.join("one.txt"), b"abc").unwrap();
+    fs::write(folder.join("子目录/two.txt"), b"12345").unwrap();
+    let pack = Progress::default();
+    let archive = qingbox::zip_folder(&folder, false, &pack).unwrap();
+    let unpack = Progress::default();
+    process(&archive, Action::Extract(dir.path()), &unpack).unwrap();
+    for progress in [pack, unpack] {
+        assert_eq!(progress.total_bytes(), Some(8));
+        assert_eq!(progress.bytes(), 8);
+    }
+}
+
+#[test]
+fn quick_zip_keeps_existing_paths_and_obeys_strict_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("空目录.tar");
+    fs::create_dir(&folder).unwrap();
+    let existing = dir.path().join("空目录.tar.zip");
+    fs::write(&existing, b"keep").unwrap();
+    let p = Progress::default();
+    assert!(qingbox::zip_folder(&folder, true, &p).is_err());
+    assert!(qingbox::zip_folder(&existing, false, &p).is_err());
+    fs::create_dir(dir.path().join("空目录.tar (2).zip")).unwrap();
+    let zip = qingbox::zip_folder(&folder, false, &p).unwrap();
+    assert_eq!(zip, dir.path().join("空目录.tar (3).zip"));
+    assert_eq!(fs::read(&existing).unwrap(), b"keep");
+    assert_eq!(
+        qingbox::intended_folder(&existing, dir.path(), true).unwrap(),
+        folder
+    );
+    process(&zip, Action::Test, &p).unwrap();
+    p.cancel();
+    assert!(qingbox::zip_folder(&folder, false, &p).is_err());
+    assert!(!dir.path().join("空目录.tar (4).zip").exists());
+}
+
+#[test]
 fn here_renames_top_level_collisions_independently_and_never_merges() {
     let d = tempfile::tempdir().unwrap();
     let src = d.path().join("src");

@@ -201,7 +201,7 @@ impl Desktop {
                 Icon::Settings,
                 self.settings.is_some(),
             ) {
-                self.settings = Some(self.prefs);
+                self.settings = Some(crate::ui::settings::Dialog::new(self.prefs));
             }
             #[cfg(windows)]
             if nav_item(

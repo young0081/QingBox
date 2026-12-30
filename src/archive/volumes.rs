@@ -8,13 +8,7 @@ use std::{
 
 pub(super) const MAX_PARTS: usize = 512;
 
-/// 仅对明确命名的 7z/ZIP 字节分卷拼接，避免误读同目录的其他文件。
-pub(super) fn split_base(path: &Path) -> Option<&Path> {
-    let name = path.to_str()?;
-    let base = name.strip_suffix(".001")?;
-    let ext = Path::new(base).extension()?;
-    (ext.eq_ignore_ascii_case("7z") || ext.eq_ignore_ascii_case("zip")).then_some(Path::new(base))
-}
+use super::names::split_base;
 
 pub(super) fn safe_part(path: &Path) -> Result<fs::Metadata> {
     let meta =

@@ -60,12 +60,107 @@ impl Fixture {
     }
 }
 fn payload() -> Result<Vec<u8>> {
+    make_payload(b"")
+}
+
+fn make_payload(prefix: &[u8]) -> Result<Vec<u8>> {
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for file in FILES {
         writer.start_file(*file, zip::write::SimpleFileOptions::default())?;
+        writer.write_all(prefix)?;
         writer.write_all(file.as_bytes())?;
     }
     Ok(writer.finish()?.into_inner())
+}
+
+impl Fixture {
+    fn set_version(&self, version: &str) -> Result<()> {
+        self.scope
+            .software
+            .open_subkey_with_flags(REG, KEY_WRITE)?
+            .set_value("DisplayVersion", &version)?;
+        Ok(())
+    }
+    fn upgrade(&self, progress: Progress<'_>) -> Result<Summary> {
+        let bytes = make_payload(b"new-")?;
+        update(
+            &self.scope,
+            &self.options.dir,
+            "1.0.1",
+            &bytes,
+            &digest(&bytes),
+            progress,
+        )
+    }
+}
+
+#[test]
+fn update_preserves_files_and_options_and_uninstalls_cleanly() -> Result<()> {
+    for classic in [true, false] {
+        let mut f = Fixture::new()?;
+        f.options.classic = classic;
+        f.add()?;
+        let dir = &f.options.dir;
+        let keep = dir.join("保留的文件.zip");
+        fs::write(&keep, b"unchanged")?;
+        let old_links = f.scope.links().map(|(p, _)| file_hash(&p).unwrap());
+        assert_eq!(f.scope.update_from()?, None);
+        f.set_version("1.10.0")?;
+        assert_eq!(f.scope.update_from()?, None);
+        assert!(f.upgrade(&|_, _| {}).is_err());
+        f.set_version("1.0.1")?;
+        if classic {
+            f.scope
+                .software
+                .delete_subkey_all(r"Classes\Directory\shell\QingBox.ZipFolder")?;
+        }
+        assert_eq!(f.scope.update_from()?.as_deref(), Some("1.0.1"));
+        let info = f.upgrade(&|_, _| {})?;
+        assert_eq!(info.classic, classic);
+        assert!(info.notes.is_empty(), "{:?}", info.notes);
+        assert_eq!(
+            f.scope.links().map(|(p, _)| file_hash(&p).unwrap()),
+            old_links
+        );
+        assert_eq!(
+            f.scope
+                .owned()?
+                .unwrap()
+                .get_value::<String, _>("DisplayVersion")?,
+            VERSION
+        );
+        for file in FILES {
+            assert_eq!(fs::read(dir.join(file))?, format!("new-{file}").as_bytes());
+        }
+        assert!(f.upgrade(&|_, _| {}).is_err());
+        assert!(f.remove()?.notes.is_empty());
+        assert_eq!(fs::read(&keep)?, b"unchanged");
+        assert!(!dir.join(APP).exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn update_rolls_back_on_late_conflict_and_preserves_the_changed_file() -> Result<()> {
+    use std::cell::Cell;
+    let f = Fixture::new()?;
+    f.add()?;
+    f.set_version("1.0.1")?;
+    let dir = &f.options.dir;
+    let changed = Cell::new(false);
+    let late = dir.join(FILES[5]);
+    let result = f.upgrade(&|progress, _| {
+        if progress > 0.48 && !changed.replace(true) {
+            assert_eq!(fs::read(dir.join(APP)).unwrap(), b"new-QingBox.exe");
+            fs::write(&late, b"my edits").unwrap();
+        }
+    });
+    assert!(result.is_err() && changed.get());
+    assert_eq!(fs::read(dir.join(APP))?, APP.as_bytes());
+    assert_eq!(fs::read(&late)?, b"my edits");
+    assert_eq!(f.scope.update_from()?.as_deref(), Some("1.0.1"));
+    assert!(f.upgrade(&|_, _| {}).is_err());
+    Ok(())
 }
 
 #[test]
@@ -94,14 +189,29 @@ fn install_uninstall_reinstall_in_isolation() -> Result<()> {
         }
         let state = || {
             explorer::apply_feature(
-                &f.scope.classes()?,
+                &f.scope.software,
                 &dir.join(APP),
                 Action::Inspect,
                 Feature::Menu,
             )
         };
         assert_eq!(state()?, Status::Enabled);
+        explorer::apply_feature(
+            &f.scope.software,
+            &dir.join(APP),
+            Action::Enable,
+            Feature::OpenWith,
+        )?;
         assert!(f.remove()?.notes.is_empty());
+        assert_eq!(
+            explorer::apply_feature(
+                &f.scope.software,
+                &dir.join(APP),
+                Action::Inspect,
+                Feature::OpenWith
+            )?,
+            Status::Disabled
+        );
         assert!(f.scope.installed()?.is_none() && !dir.exists());
         assert_eq!(state()?, Status::Disabled);
         for (path, _) in f.scope.links() {
@@ -163,11 +273,10 @@ fn foreign_registration_and_relocated_classic_menu_stay_intact() -> Result<()> {
     f.scope.software.delete_subkey(REG)?;
     f.add()?;
     let other = Path::new(r"D:\Portable\QingBox.exe");
-    let cls = f.scope.classes()?;
-    explorer::apply_feature(&cls, other, Action::Enable, Feature::Menu)?;
+    explorer::apply_feature(&f.scope.software, other, Action::Enable, Feature::Menu)?;
     f.remove()?;
     assert_eq!(
-        explorer::apply_feature(&cls, other, Action::Inspect, Feature::Menu)?,
+        explorer::apply_feature(&f.scope.software, other, Action::Inspect, Feature::Menu)?,
         Status::Enabled
     );
     Ok(())

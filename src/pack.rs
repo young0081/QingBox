@@ -76,6 +76,73 @@ impl PackFormat {
         }
     }
 }
+// Estimate the quick ZIP size from directory metadata without opening each file.
+// Never traverse links or spend an unbounded time scanning a large directory tree.
+fn folder_bytes(dir: &Path, progress: &Progress, left: &mut usize, depth: usize) -> Option<u64> {
+    if depth >= 128 || progress.cancelled() {
+        return None;
+    }
+    let meta = fs::symlink_metadata(dir).ok()?;
+    if !meta.is_dir() || !ordinary(&meta) {
+        return None;
+    }
+    let mut total = 0u64;
+    for item in fs::read_dir(dir).ok()? {
+        *left = left.checked_sub(1)?;
+        if progress.cancelled() {
+            return None;
+        }
+        let item = item.ok()?;
+        let meta = item.metadata().ok()?;
+        if !ordinary(&meta) {
+            return None;
+        }
+        total = total.checked_add(if meta.is_dir() {
+            folder_bytes(&item.path(), progress, left, depth + 1)?
+        } else {
+            meta.len()
+        })?;
+    }
+    Some(total)
+}
+
+fn ordinary(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
+        }
+    }
+    meta.is_file() || meta.is_dir()
+}
+
+/// Quick action: keep the directory's entire name, including any dots.
+/// The normal staged writer still checks for races at publication time.
+pub fn zip_folder(folder: &Path, strict: bool, progress: &Progress) -> Result<PathBuf> {
+    let name = checked_name(folder)?;
+    ensure!(folder.is_dir(), "请选择一个要压缩的文件夹");
+    for n in 1..=10_000 {
+        progress.check()?;
+        let file = if n == 1 {
+            format!("{name}.zip")
+        } else {
+            format!("{name} ({n}).zip")
+        };
+        let dest = folder.with_file_name(file);
+        if !crate::archive::publish::occupied(&dest)? {
+            let mut left = crate::MAX_ENTRIES;
+            if let Some(total) = folder_bytes(folder, progress, &mut left, 0) {
+                progress.set_total(total);
+            }
+            create_zip(&[folder.to_owned()], &dest, progress)?;
+            return Ok(dest);
+        }
+        ensure!(!strict, "已有同名文件或文件夹，已停止压缩");
+    }
+    anyhow::bail!("同名压缩包过多，请使用「用轻匣压缩」指定其他名称")
+}
+
 pub fn create_zip(inputs: &[PathBuf], output: &Path, progress: &Progress) -> Result<()> {
     create_archive(inputs, output, PackFormat::Zip, progress)
 }
@@ -318,18 +385,7 @@ impl Traversal<'_> {
     fn add(&mut self, path: &Path, name: String, append: &mut Append<'_>) -> Result<()> {
         self.progress.check()?;
         let meta = fs::symlink_metadata(path)?;
-        ensure!(
-            meta.is_file() || meta.is_dir(),
-            "请移除链接或特殊文件：{name}"
-        );
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            ensure!(
-                meta.file_attributes() & 0x400 == 0,
-                "请移除联接或重解析点：{name}"
-            );
-        }
+        ensure!(ordinary(&meta), "请移除链接、重解析点或特殊文件：{name}");
         let size = if meta.is_dir() { 0 } else { meta.len() };
         let entry = self
             .guard

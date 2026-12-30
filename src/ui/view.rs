@@ -1014,9 +1014,14 @@ impl Desktop {
                 self.archive = ArchivePage::default();
             }
         } else if popup.inner.1 {
-            let password = std::mem::take(&mut dialog.draft);
-            self.password_dialog = None;
-            match purpose {
+            self.submit_password();
+        }
+    }
+
+    pub(super) fn submit_password(&mut self) {
+        if let Some(dialog) = self.password_dialog.take() {
+            let password = dialog.draft;
+            match dialog.purpose {
                 PasswordUse::Read => {
                     self.archive.password = password;
                     if let Some(task) = self.archive.pending {

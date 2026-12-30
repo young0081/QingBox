@@ -13,7 +13,7 @@ pub use archive::{
 };
 pub use pack::{
     PackFormat, ZipPlan, copy_zip, create_archive, create_archive_with_password,
-    create_with_options, create_zip,
+    create_with_options, create_zip, zip_folder,
 };
 
 use anyhow::{Result, ensure};
@@ -33,6 +33,7 @@ const BLOCK: usize = 128 * 1024;
 struct Counters {
     cancel: AtomicBool,
     bytes: AtomicU64,
+    total: AtomicU64,
     entries: AtomicU64,
 }
 
@@ -55,6 +56,16 @@ impl Progress {
 
     pub fn entries(&self) -> u64 {
         self.0.entries.load(Relaxed)
+    }
+
+    /// A display hint only. Limits and final lengths are checked independently.
+    pub fn total_bytes(&self) -> Option<u64> {
+        let total = self.0.total.load(Relaxed);
+        (total > 0).then_some(total)
+    }
+
+    fn set_total(&self, total: u64) {
+        self.0.total.store(total, Relaxed);
     }
 
     fn check(&self) -> io::Result<()> {

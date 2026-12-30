@@ -41,12 +41,17 @@ with ZipFile(msix) as package:
     assert package.read("Notices/THIRD-PARTY-NOTICES.txt") == notes.read_bytes()
     manifest = XML.fromstring(package.read("AppxManifest.xml"))
     assert manifest.find("{*}Identity").attrib["Version"] == ver + ".0"
-    assert len(manifest.findall(".//{*}Class")) == 4
-    assert len(manifest.findall(".//{*}Verb")) == 5
+    group = "6671e3a8-0ad9-48bc-a320-95411b4ab025"
+    classes = {c.get("Id") for c in manifest.findall(".//{*}Class") if c.get("Path") == "qingbox_shell.dll"}
+    assert len(classes) == 6 and group in classes
+    assert len(manifest.findall(".//{*}Verb")) == 2
+    for kind in ("*", "Directory"):
+        verb, = manifest.findall(f".//{{*}}ItemType[@Type='{kind}']/{{*}}Verb")
+        assert verb.get("Id") == "QingBoxMenu" and verb.get("Clsid") == group
     types = {node.text for node in manifest.findall(".//{*}FileType")}
     assert len(types) >= 26 and {".iso",".wim",".lha",".rpm",".zip",".7z",".001"} <= types
     assert ("AppxSignature.p7x" in package.namelist()) == ("--signed" in sys.argv)
-    print(f"MSIX verified: {len(types)} extensions, 4 COM classes and 5 menu bindings.")
+    print(f"MSIX verified: {len(types)} extensions, 6 COM classes and one menu per selection type.")
 
 with tempfile.TemporaryDirectory(dir=root/"target") as work:
     temp = Path(work)

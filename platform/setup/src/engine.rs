@@ -19,6 +19,8 @@ use winreg::{
 };
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+mod update;
+pub use update::update;
 const REG: &str = r"Microsoft\Windows\CurrentVersion\Uninstall\QingBox";
 const OWNER: &str = "QingBox.Setup.v1";
 const APP: &str = "QingBox.exe";
@@ -58,9 +60,6 @@ impl Scope {
             (self.programs.join(SHORTCUT), "StartLink"),
             (self.desktop.join(SHORTCUT), "DesktopLink"),
         ]
-    }
-    fn classes(&self) -> Result<RegKey> {
-        Ok(self.software.open_subkey("Classes")?)
     }
     fn owned(&self) -> Result<Option<RegKey>> {
         let key = match self.software.open_subkey(REG) {
@@ -202,7 +201,6 @@ fn register(
     key.set_value("QingBox.Owner", &OWNER)?;
     key.set_value("DisplayName", &"轻匣 QingBox")?;
     key.set_value("Publisher", &"QingBox")?;
-    key.set_value("DisplayVersion", &VERSION)?;
     key.set_value("InstallLocation", &dir.as_os_str())?;
     let quote = |name: &str| {
         let mut q = OsString::from("\"");
@@ -216,6 +214,17 @@ fn register(
     key.set_value("UninstallString", &quote(UNINSTALL))?;
     key.set_value("NoRepair", &1u32)?;
     key.set_value("NoModify", &1u32)?;
+    record_version(&key, dir, hashes)?;
+    for (_, name, hash) in links {
+        key.set_value(name, hash)?;
+    }
+    drop(key);
+    tx.commit()?;
+    Ok(())
+}
+
+fn record_version(key: &RegKey, dir: &Path, hashes: &[String]) -> Result<()> {
+    key.set_value("DisplayVersion", &VERSION)?;
     let size = FILES
         .iter()
         .try_fold(0u64, |n, f| fs::metadata(dir.join(f)).map(|m| n + m.len()))?;
@@ -223,11 +232,6 @@ fn register(
     for (file, hash) in FILES.iter().zip(hashes) {
         key.set_value(format!("Hash.{file}"), hash)?;
     }
-    for (_, name, hash) in links {
-        key.set_value(name, hash)?;
-    }
-    drop(key);
-    tx.commit()?;
     Ok(())
 }
 
@@ -321,9 +325,12 @@ pub fn install(
     }
     progress(0.7, "正在设置经典右键菜单");
     if opt.classic {
-        match scope.classes().and_then(|cls| {
-            explorer::apply_feature(&cls, &dir.join(APP), Action::Enable, Feature::Menu)
-        }) {
+        match explorer::apply_feature(
+            &scope.software,
+            &dir.join(APP),
+            Action::Enable,
+            Feature::Menu,
+        ) {
             Ok(Status::Enabled) => summary.classic = true,
             _ => summary
                 .notes
@@ -420,10 +427,9 @@ pub fn uninstall(scope: &Scope, dir: &Path, progress: Progress<'_>) -> Result<Su
         .into_iter()
         .filter_map(|(p, k)| Some((p, key.get_value::<String, _>(k).ok()?)))
         .collect::<Vec<_>>();
-    let classes = scope.classes()?;
     let mut features = vec![];
     for feature in [Feature::Menu, Feature::OpenWith] {
-        match explorer::apply_feature(&classes, &dir.join(APP), Action::Inspect, feature) {
+        match explorer::apply_feature(&scope.software, &dir.join(APP), Action::Inspect, feature) {
             Ok(Status::Enabled) => features.push(feature),
             Ok(Status::Disabled) => {}
             _ => summary
@@ -452,7 +458,7 @@ pub fn uninstall(scope: &Scope, dir: &Path, progress: Progress<'_>) -> Result<Su
             moved.push((path.clone(), to));
         }
         for feature in features {
-            explorer::apply_feature(&classes, &dir.join(APP), Action::Remove, feature)?;
+            explorer::apply_feature(&scope.software, &dir.join(APP), Action::Remove, feature)?;
         }
         if let Some((path, hash)) = &deferred {
             deferred_uninstall(path, hash)?;

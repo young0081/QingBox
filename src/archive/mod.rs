@@ -12,6 +12,7 @@ use std::{
 };
 mod formats;
 mod images;
+mod names;
 mod packages;
 pub(crate) mod publish;
 mod small;
@@ -110,15 +111,7 @@ pub fn suggested_folder(input: &Path, parent: &Path) -> Result<PathBuf> {
 }
 
 fn base_name(input: &Path) -> Result<String> {
-    let input = volumes::split_base(input).unwrap_or(input);
-    let mut stem = input
-        .file_stem()
-        .and_then(|v| v.to_str())
-        .context("无法读取文件名")?;
-    if stem.to_ascii_lowercase().ends_with(".tar") {
-        stem = &stem[..stem.len() - 4];
-    }
-    normalize(stem)
+    normalize(names::folder_stem(input).context("无法读取文件名")?)
 }
 
 /// 从文件头识别常见容器。单流与压缩 TAR 另作区分。

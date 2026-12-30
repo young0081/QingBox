@@ -1,22 +1,28 @@
 //! Windows 系统调用边界。不保存窗口句柄，不进入文件处理路径。
 #![cfg(windows)]
 
-pub fn default_apps() {
+pub fn default_apps(page: Option<&str>) -> bool {
     use windows_sys::{
         Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
         core::w,
     };
-    // SAFETY: Windows receives a fixed UTF-16 Settings URI, no external parameters.
-    unsafe {
-        ShellExecuteW(
-            ptr::null_mut(),
-            w!("open"),
-            w!("ms-settings:defaultapps"),
-            ptr::null(),
-            ptr::null(),
-            SW_SHOWNORMAL,
-        );
-    }
+    let open = |uri: &str| {
+        let wide: Vec<_> = uri.encode_utf16().chain(Some(0)).collect();
+        // SAFETY: the NUL-terminated URI stays live until ShellExecuteW returns.
+        let result = unsafe {
+            ShellExecuteW(
+                ptr::null_mut(),
+                w!("open"),
+                wide.as_ptr(),
+                ptr::null(),
+                ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        result as isize > 32
+    };
+    page.is_some_and(|uri| uri.starts_with("ms-settings:defaultapps?") && open(uri))
+        || open("ms-settings:defaultapps")
 }
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};

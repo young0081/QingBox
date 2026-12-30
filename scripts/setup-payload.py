@@ -2,6 +2,7 @@
 import hashlib
 from pathlib import Path
 import zipfile
+import xml.etree.ElementTree as XML
 
 root = Path(__file__).resolve().parents[1]
 dist = root/"dist"
@@ -26,6 +27,12 @@ with zipfile.ZipFile(files["QingBox.Explorer.msix"]) as z:
     assert 'RuntimeBehavior="win32App"' in manifest
     assert 'windows.fileExplorerContextMenus' in manifest
     assert 'Type="Directory"' in manifest and 'Type="*"' in manifest
+    tree = XML.fromstring(manifest)
+    group = "6671e3a8-0ad9-48bc-a320-95411b4ab025"
+    assert tree.find(f".//{{*}}Class[@Id='{group}'][@Path='qingbox_shell.dll']") is not None
+    for kind in ("*", "Directory"):
+        verb, = tree.findall(f".//{{*}}ItemType[@Type='{kind}']/{{*}}Verb")
+        assert verb.get("Id") == "QingBoxMenu" and verb.get("Clsid") == group
     assert not any(name.lower().endswith((".exe",".dll")) for name in z.namelist())
     assert ("AppxSignature.p7x" in z.namelist()) != ("OID.2.25.311729368913984317654407730594956997722=1" in manifest)
 out = target/"setup-payload.zip"

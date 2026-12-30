@@ -29,12 +29,22 @@ fn run() -> anyhow::Result<()> {
             .chain(selection.into_iter().map(|p| p.into_os_string()))
             .collect();
     }
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_decorations(false)
-        .with_resizable(true)
-        .with_inner_size([900., 570.])
-        .with_min_inner_size([680., 500.])
-        .with_drag_and_drop(true);
+    // Resolve classic DropTarget selections before choosing the very first window.
+    let quick = ui::quick::handles(args.first());
+    let mut viewport = egui::ViewportBuilder::default().with_decorations(false);
+    viewport = if quick {
+        viewport
+            .with_inner_size(ui::quick::SIZE)
+            .with_resizable(false)
+            .with_maximize_button(false)
+            .with_drag_and_drop(false)
+    } else {
+        viewport
+            .with_resizable(true)
+            .with_inner_size([900., 570.])
+            .with_min_inner_size([680., 500.])
+            .with_drag_and_drop(true)
+    };
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/qingbox.png")) {
         viewport = viewport.with_icon(icon);
     }
@@ -44,11 +54,22 @@ fn run() -> anyhow::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "轻匣  ·  QingBox",
+        if quick {
+            "轻匣进度  ·  QingBox"
+        } else {
+            "轻匣  ·  QingBox"
+        },
         options,
         Box::new(move |cc| {
+            if quick {
+                cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
+            }
             #[cfg(windows)]
-            qingbox_windows::round_corners(cc);
+            if quick {
+                qingbox_windows::round_dialog(cc);
+            } else {
+                qingbox_windows::round_corners(cc);
+            }
             Ok(Box::new(ui::Desktop::new(&cc.egui_ctx, args.into_iter())?))
         }),
     )

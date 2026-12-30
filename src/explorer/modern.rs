@@ -39,6 +39,7 @@ pub fn run(dir: &Path, action: Action) -> Result<Status> {
     match String::from_utf8_lossy(&output.stdout).trim() {
         "enabled" => Ok(Status::Enabled),
         "disabled" => Ok(Status::Disabled),
+        "outdated" => Ok(Status::Outdated),
         _ => bail!("无法确认 Windows 11 菜单状态"),
     }
 }

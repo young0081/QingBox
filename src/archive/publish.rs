@@ -31,7 +31,7 @@ pub(crate) fn move_new(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
-pub(super) fn occupied(to: &Path) -> io::Result<bool> {
+pub(crate) fn occupied(to: &Path) -> io::Result<bool> {
     match fs::symlink_metadata(to) {
         Ok(_) => Ok(true),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),

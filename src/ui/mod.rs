@@ -6,6 +6,7 @@ mod listing;
 #[cfg(windows)]
 mod menu;
 mod modify;
+pub(crate) mod quick;
 mod settings;
 mod theme;
 mod view;
@@ -119,7 +120,6 @@ struct ArchivePage {
     password: Zeroizing<String>,
     pending: Option<ReadTask>,
     here: bool,
-    quick: bool,
 }
 
 #[derive(Default)]
@@ -227,10 +227,11 @@ impl ArchivePage {
 }
 
 pub struct Desktop {
+    quick_window: bool,
     art: art::Images,
     theme_file: Option<PathBuf>,
     prefs: settings::Preferences,
-    settings: Option<settings::Preferences>,
+    settings: Option<settings::Dialog>,
     inspector: Option<inspect::Inspector>,
     cleanup: Option<qingbox::Interrupted>,
     edit: Option<modify::Edit>,
@@ -272,8 +273,11 @@ impl Desktop {
             .as_ref()
             .map(|path| settings::Preferences::load(&path.with_file_name("settings.ini")))
             .unwrap_or_default();
+        let mut args = args.peekable();
+        let quick_window = quick::handles(args.peek());
         let mut app = Self {
-            art: art::init(ctx)?,
+            quick_window,
+            art: art::init(ctx, quick_window)?,
             theme_file,
             prefs,
             settings: None,
@@ -301,31 +305,50 @@ impl Desktop {
         if let Some(path) = &app.theme_file {
             ctx.set_theme(theme::load(path));
         }
-        let mut args = args.peekable();
-        let quick = args
-            .peek()
-            .is_some_and(|a| a == "--extract-folder" || a == "--extract-here");
         let here = args.peek().is_some_and(|a| a == "--extract-here");
-        if quick || args.peek().is_some_and(|a| a == "--open") {
-            args.next();
-        } else if args.peek().is_some_and(|a| a == "--create") {
+        let zip_folder = args.peek().is_some_and(|a| a == "--zip-folder");
+        if zip_folder || args.peek().is_some_and(|a| a == "--create") {
             app.mode = Mode::Pack;
+            args.next();
+            if zip_folder {
+                app.pack.format = PackFormat::Zip;
+            }
+        } else if quick_window || args.peek().is_some_and(|a| a == "--open") {
             args.next();
         } else if args.peek().is_some_and(|a| a == "--batch") {
             app.mode = Mode::Batch;
             args.next();
         }
-        let paths = args
+        let paths: Vec<_> = args
             .map(PathBuf::from)
             .map(|p| std::path::absolute(&p).unwrap_or(p))
             .collect();
+        anyhow::ensure!(
+            !quick_window || !paths.is_empty(),
+            "未选择要处理的文件或文件夹。"
+        );
+        if zip_folder {
+            let [folder] = paths.as_slice() else {
+                anyhow::bail!("快捷压缩需要选中一个文件夹。多选时请使用「用轻匣压缩」。");
+            };
+            anyhow::ensure!(folder.file_name().is_some(), "无法直接压缩根目录");
+        }
         app.add(paths);
-        if quick && app.mode == Mode::Batch {
+        if zip_folder {
+            let folder = app.pack.inputs[0].clone();
+            app.start("正在压缩为 ZIP", move |progress| {
+                Ok(Outcome::Written(qingbox::zip_folder(
+                    &folder,
+                    prefs.strict,
+                    progress,
+                )?))
+            });
+        } else if quick_window && app.mode == Mode::Batch {
             app.batch.here = here;
             app.batch_start(false);
-        } else if quick && app.running.is_some() {
-            app.archive.quick = true;
+        } else if quick_window && app.error.is_none() {
             app.archive.here = here;
+            app.read(ReadTask::Extract);
         }
         Ok(app)
     }
@@ -450,13 +473,6 @@ impl Desktop {
                 self.archive.report = Some(report);
                 self.archive.browse(self.prefs.tree.then(String::new));
                 self.preview();
-                if std::mem::take(&mut self.archive.quick)
-                    && !self.closing
-                    && !cancelled
-                    && self.error.is_none()
-                {
-                    self.read(ReadTask::Extract);
-                }
             }
             Ok(Outcome::Scanned(plan)) => {
                 if !self.closing && !cancelled {
@@ -488,6 +504,9 @@ impl Desktop {
             Ok(Outcome::Tested) => self.status = "完整性检查通过，所有条目均可读取".into(),
             Ok(Outcome::Written(path)) => {
                 self.status = if self.mode == Mode::Pack {
+                    if self.pack.split_mib == 0 {
+                        self.pack.target = Some(path.clone());
+                    }
                     "压缩完成"
                 } else {
                     "解压完成"
@@ -516,10 +535,6 @@ impl Desktop {
 
     fn preview(&mut self) {
         if let (Some(input), Some(parent)) = (&self.archive.source, &self.archive.parent) {
-            if self.archive.here {
-                self.archive.preview = Some(parent.clone());
-                return;
-            }
             match intended_folder(input, parent, self.prefs.strict) {
                 Ok(path) => self.archive.preview = Some(path),
                 Err(err) => {
@@ -571,7 +586,10 @@ impl Desktop {
                 parent,
                 ..Default::default()
             };
-            self.read(ReadTask::List(ZipEncoding::Standard));
+            // Direct extraction uses the streaming worker once, without a preview pass.
+            if !self.quick_window {
+                self.read(ReadTask::List(ZipEncoding::Standard));
+            }
         }
     }
 
@@ -860,7 +878,7 @@ impl Desktop {
             return;
         }
         if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::Comma)) {
-            self.settings = Some(self.prefs);
+            self.settings = Some(crate::ui::settings::Dialog::new(self.prefs));
             return;
         }
         if ctx.input(|i| i.key_pressed(Key::F1)) {
@@ -914,8 +932,12 @@ fn check_available(needed: u64, available: u64) -> Result<()> {
     Ok(())
 }
 
-impl eframe::App for Desktop {
-    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+impl Desktop {
+    fn frame(&mut self, ctx: &Context) {
+        if self.quick_window {
+            self.quick_frame(ctx);
+            return;
+        }
         // 先处理标题栏关闭，避免在消费队列完成消息后启动下一包。
         self.window_controls(ctx);
         self.poll(ctx);
@@ -927,6 +949,12 @@ impl eframe::App for Desktop {
         if self.running.is_some() {
             ctx.request_repaint_after(Duration::from_millis(40));
         }
+    }
+}
+
+impl eframe::App for Desktop {
+    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.frame(ctx);
     }
 }
 

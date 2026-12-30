@@ -55,13 +55,18 @@ fn open(payload: Option<&'static [u8]>) -> Result<()> {
         },
         Box::new(move |cc| {
             qingbox_windows::round_dialog(cc);
-            let images = init(&cc.egui_ctx)?;
+            let images = init(&cc.egui_ctx, false)?;
             if let Some(path) = theme::preference_path() {
                 cc.egui_ctx.set_theme(theme::load(&path));
             }
             cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
             let scope = Scope::user()?;
             let path = scope.installed()?;
+            let previous = if payload.is_some() {
+                scope.update_from()?
+            } else {
+                None
+            };
             let page = match (payload.is_some(), path.is_some()) {
                 (true, true) => Page::Present,
                 (false, false) => Page::Absent,
@@ -76,6 +81,7 @@ fn open(payload: Option<&'static [u8]>) -> Result<()> {
                 .is_some_and(|build| build >= 22000);
             Ok(Box::new(Wizard {
                 payload,
+                previous,
                 images,
                 page,
                 progress: (0., "正在准备"),
@@ -106,6 +112,7 @@ enum Message {
 }
 struct Wizard {
     payload: Option<&'static [u8]>,
+    previous: Option<String>,
     images: Images,
     options: Options,
     win11: bool,
@@ -119,6 +126,7 @@ impl Wizard {
         let ctx = ctx.clone();
         let options = self.options.clone();
         let payload = self.payload;
+        let previous = self.previous.clone();
         self.page = Page::Running;
         self.progress = (0., "正在准备");
         match thread::Builder::new()
@@ -130,15 +138,23 @@ impl Wizard {
                 };
                 let result = (|| {
                     let scope = Scope::user()?;
-                    match payload {
-                        Some(bytes) => engine::install(
+                    match (payload, previous.as_deref()) {
+                        (Some(bytes), Some(from)) => engine::update(
+                            &scope,
+                            &options.dir,
+                            from,
+                            bytes,
+                            env!("QINGBOX_PAYLOAD_SHA256"),
+                            &notify,
+                        ),
+                        (Some(bytes), None) => engine::install(
                             &scope,
                             &options,
                             bytes,
                             env!("QINGBOX_PAYLOAD_SHA256"),
                             &notify,
                         ),
-                        None => engine::uninstall(&scope, &options.dir, &notify),
+                        (None, _) => engine::uninstall(&scope, &options.dir, &notify),
                     }
                 })();
                 let _ = tx.send(Message::Finished(result));
@@ -232,17 +248,24 @@ impl Wizard {
     }
     fn heading(&self, ui: &Ui) {
         let installing = self.payload.is_some();
+        let updating = self.previous.is_some();
         let (heading, sub) = match &self.page {
+            Page::Present if updating => {
+                ("更新轻匣", "将更新到原安装位置，请先关闭正在运行的轻匣。")
+            }
             Page::Present => ("轻匣已安装", "可直接启动轻匣，或打开独立卸载程序。"),
             Page::Absent => ("未检测到安装版", "当前用户没有已登记的轻匣安装记录。"),
             Page::Ready if installing => ("安装轻匣", ""),
             Page::Ready => ("卸载轻匣", "请先关闭正在运行的轻匣，再确认卸载。"),
+            Page::Running if updating => ("正在更新", "正在校验并替换程序文件，请稍候。"),
             Page::Running if installing => ("正在安装", "正在为当前用户配置轻匣。"),
             Page::Running => ("正在卸载", "请等到清理完成后再关闭窗口。"),
+            Page::Done(_) if updating => ("更新完成", "已保留你的个人设置、快捷方式和其他文件。"),
             Page::Done(_) if installing => {
                 ("安装完成", "现在可以打开压缩包，或从开始菜单启动轻匣。")
             }
             Page::Done(_) => ("卸载完成", "你的压缩包、解压结果与个人设置均已保留。"),
+            Page::Error(_) if updating => ("更新遇到问题", "检查下方提示后可以返回重试。"),
             Page::Error(_) if installing => ("安装遇到问题", "检查下方提示后可以返回重试。"),
             Page::Error(_) => ("卸载遇到问题", "检查下方提示后可以返回重试。"),
         };
@@ -324,6 +347,28 @@ impl Wizard {
                 "创建桌面快捷方式",
                 "",
                 &mut self.options.desktop,
+            );
+        } else if let Some(previous) = &self.previous {
+            row(
+                ui,
+                260.,
+                "版本更新",
+                &format!("v{previous}    →    v{VERSION}"),
+                pal.accent,
+            );
+            row(
+                ui,
+                294.,
+                "保留",
+                "个人设置、快捷方式和原有菜单选择",
+                pal.ink,
+            );
+            row(
+                ui,
+                326.,
+                "系统集成",
+                "更新一级菜单时可能需要管理员确认",
+                pal.muted,
             );
         } else if installing {
             label(
@@ -409,7 +454,7 @@ impl Wizard {
                     let state = |ok, selected| {
                         if ok {
                             "已注册"
-                        } else if selected {
+                        } else if self.previous.is_some() || selected {
                             "未启用"
                         } else {
                             "未选择"
@@ -481,6 +526,9 @@ impl Wizard {
             }
             Page::Ready if installing => ("不改变默认打开方式", "取消", "立即安装"),
             Page::Ready => ("仅卸载当前用户的轻匣", "取消", "确认卸载"),
+            Page::Present if self.previous.is_some() => {
+                ("保留现有默认打开方式", "取消", "立即更新")
+            }
             Page::Present => ("", "打开卸载器", "启动轻匣"),
             Page::Done(_) if installing => ("", "完成", "启动轻匣"),
             Page::Done(_) | Page::Absent => ("", "", "关闭"),
@@ -496,7 +544,7 @@ impl Wizard {
                 Style::Flat,
             )
         {
-            if matches!(self.page, Page::Present) {
+            if matches!(self.page, Page::Present) && self.previous.is_none() {
                 self.execute(ui, "Uninstall.exe");
             } else {
                 ui.ctx().send_viewport_cmd(ViewportCommand::Close);
@@ -546,7 +594,9 @@ impl Wizard {
         if clicked {
             match &self.page {
                 Page::Ready => self.start(ui.ctx()),
+                Page::Present if self.previous.is_some() => self.start(ui.ctx()),
                 Page::Present | Page::Done(_) if installing => self.execute(ui, "QingBox.exe"),
+                Page::Error(_) if self.previous.is_some() => self.page = Page::Present,
                 Page::Error(_) => self.page = Page::Ready,
                 _ => ui.ctx().send_viewport_cmd(ViewportCommand::Close),
             }

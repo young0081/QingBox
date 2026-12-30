@@ -19,6 +19,8 @@ use windows::{
     core::{BOOL, GUID, HRESULT, IUnknown, Interface, PWSTR, Ref, Result, implement},
 };
 mod modern;
+#[path = "../../../src/archive/names.rs"]
+mod names;
 pub mod shortcuts;
 
 pub fn is_packaged() -> bool {
@@ -28,6 +30,17 @@ pub fn is_packaged() -> bool {
     let mut size = 0;
     // Query the size only. An unpackaged process has no package identity.
     unsafe { GetCurrentPackageFullName(&mut size, None) == ERROR_INSUFFICIENT_BUFFER }
+}
+
+pub fn application_id() -> Option<String> {
+    use windows::Win32::Storage::Packaging::Appx::GetCurrentApplicationUserModelId;
+    let mut buffer = [0u16; 256];
+    let mut size = buffer.len() as u32;
+    // SAFETY: size is in UTF-16 units and the buffer is live for the whole call.
+    unsafe { GetCurrentApplicationUserModelId(&mut size, Some(PWSTR(buffer.as_mut_ptr()))) }
+        .ok()
+        .ok()?;
+    String::from_utf16(buffer.get(..size.checked_sub(1)? as usize)?).ok()
 }
 
 /// Use Explorer's file data object. The caller owns the staged file until the modal drag ends.
@@ -97,10 +110,18 @@ pub enum Intent {
     Folder,
     Here,
     Create,
+    ZipFolder,
 }
 
 impl Intent {
-    pub const ALL: [Self; 4] = [Self::Open, Self::Folder, Self::Here, Self::Create];
+    // Append new commands so existing COM class identifiers stay stable.
+    pub const ALL: [Self; 5] = [
+        Self::Open,
+        Self::Folder,
+        Self::Here,
+        Self::Create,
+        Self::ZipFolder,
+    ];
 
     pub fn option(self) -> &'static str {
         match self {
@@ -108,14 +129,36 @@ impl Intent {
             Self::Folder => "--extract-folder",
             Self::Here => "--extract-here",
             Self::Create => "--create",
+            Self::ZipFolder => "--zip-folder",
         }
     }
     pub fn title(self) -> &'static str {
         match self {
             Self::Open => "用轻匣打开…",
-            Self::Folder => "轻匣 · 解压到同名文件夹",
+            Self::Folder => "轻匣 · 解压为同名文件夹",
             Self::Here => "轻匣 · 解压到此处",
             Self::Create => "用轻匣压缩…",
+            Self::ZipFolder => "轻匣 · 压缩为同名 ZIP",
+        }
+    }
+    pub fn title_for(self, path: &std::path::Path) -> String {
+        let name = match self {
+            Self::ZipFolder => path.file_name().and_then(|n| n.to_str()),
+            Self::Folder => names::folder_stem(path),
+            _ => None,
+        };
+        let Some(name) = name.filter(|n| !n.is_empty()) else {
+            return self.title().to_owned();
+        };
+        let mut display: String = name.chars().take(36).collect();
+        if display.len() < name.len() {
+            display.push('…');
+        }
+        let display = display.replace('&', "&&");
+        if self == Self::ZipFolder {
+            format!("压缩为「{display}.zip」")
+        } else {
+            format!("解压为「{display}」")
         }
     }
     pub fn class(self) -> GUID {
@@ -196,9 +239,12 @@ impl IDropTarget_Impl for Target_Impl {
 }
 
 #[implement(IClassFactory)]
-struct Factory {
-    intent: Intent,
-    sender: Option<Sender<Vec<PathBuf>>>,
+struct Factory(Handler);
+
+enum Handler {
+    Classic(Sender<Vec<PathBuf>>),
+    Group,
+    Command(Intent),
 }
 impl IClassFactory_Impl for Factory_Impl {
     fn CreateInstance(
@@ -217,13 +263,15 @@ impl IClassFactory_Impl for Factory_Impl {
         if !outer.is_null() {
             return Err(CLASS_E_NOAGGREGATION.into());
         }
-        if let Some(tx) = &self.sender {
-            let obj: IDropTarget = Target(tx.clone()).into();
-            unsafe { obj.query(iid, out).ok() }
-        } else {
-            let obj: IExplorerCommand = modern::Verb(self.intent).into();
-            unsafe { obj.query(iid, out).ok() }
-        }
+        let obj: IExplorerCommand = match &self.0 {
+            Handler::Classic(tx) => {
+                let obj: IDropTarget = Target(tx.clone()).into();
+                return unsafe { obj.query(iid, out).ok() };
+            }
+            Handler::Command(intent) => modern::Verb(*intent).into(),
+            Handler::Group => modern::Group.into(),
+        };
+        unsafe { obj.query(iid, out).ok() }
     }
     fn LockServer(&self, _: BOOL) -> Result<()> {
         Ok(())
@@ -237,11 +285,7 @@ pub fn receive(intent: Intent) -> Result<Vec<PathBuf>> {
         .name("shell-selection".into())
         .spawn(move || {
             let (tx, rx) = mpsc::channel();
-            let factory: IClassFactory = Factory {
-                intent,
-                sender: Some(tx),
-            }
-            .into();
+            let factory: IClassFactory = Factory(Handler::Classic(tx)).into();
             // SAFETY: balance the thread's COM initialization and revoke the registration even
             // when Explorer cancels. The factory holds only a thread-safe sender and an enum.
             unsafe {
@@ -284,14 +328,14 @@ pub unsafe extern "system" fn DllGetClassObject(
     // SAFETY: validated COM parameters with lifetime restricted to this call.
     unsafe {
         *out = std::ptr::null_mut();
-        let Some(intent) = Intent::ALL.into_iter().find(|i| i.packaged() == *id) else {
+        let handler = if *id == modern::GROUP_ID {
+            Handler::Group
+        } else if let Some(intent) = Intent::ALL.into_iter().find(|i| i.packaged() == *id) {
+            Handler::Command(intent)
+        } else {
             return CLASS_E_CLASSNOTAVAILABLE;
         };
-        let factory: IClassFactory = Factory {
-            intent,
-            sender: None,
-        }
-        .into();
+        let factory: IClassFactory = Factory(handler).into();
         factory.query(iid, out)
     }
 }

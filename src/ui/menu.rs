@@ -75,7 +75,7 @@ impl Dialog {
         }
         let mut action = None;
         let popup = dialog_shell("explorer-menu", pal).show(ctx, |ui| {
-            const WIDTH: f32 = 430.;
+            const WIDTH: f32 = 512.;
             ui.set_width(WIDTH);
             ui.spacing_mut().item_spacing.y = 12.;
             let associations=self.feature==Feature::OpenWith;
@@ -111,24 +111,31 @@ impl Dialog {
                 font(13.),
                 color,
             );
+            let (tabs, _) = ui.allocate_exact_size(vec2(WIDTH,38.),Sense::hover());
+            ui.painter().rect_filled(tabs,9,pal.base);
             ui.add_enabled_ui(self.pending.is_none(),|ui| {
-                ui.horizontal(|ui|{
-                    for (feature,name) in [(Feature::Modern,"Win11 一级菜单"),(Feature::Menu,"经典菜单"),(Feature::OpenWith,"打开方式")] {
-                        if ui.selectable_label(self.feature==feature, name).clicked() && feature!=self.feature {
+                    for (i,(feature,name)) in [(Feature::Modern,"Win11 一级菜单"),(Feature::Menu,"经典菜单"),(Feature::OpenWith,"打开方式")].into_iter().enumerate() {
+                        let w=(WIDTH-6.)/3.;
+                        let tab=xy(tabs.left()+3.+w*i as f32,tabs.top()+3.,w,32.);
+                        let selected=self.feature==feature;
+                        if selected {ui.painter().rect_filled(tab,6,pal.selected);}
+                        if button(ui,tab,name,None,if selected { Style::Active } else {Style::Flat}) && !selected {
                             self.feature=feature;
                             action=Some(Action::Inspect);
                         }
                     }
-                });
             });
             if associations {
                 ui.label(RichText::new("把轻匣加入压缩包的「打开方式」候选列表。").font(font(15.)));
                 ui.label(RichText::new("启用后，右键选择压缩包，使用「打开方式」选择轻匣。可以在 Windows 默认应用设置中决定双击使用的程序。").font(font(13.)).color(pal.muted));
-                if ui.button("打开 Windows 默认应用设置").clicked() {
-                    qingbox_windows::default_apps();
+                if ui.add_enabled(self.pending.is_none(),eframe::egui::Button::new("设为默认应用…")).clicked() {
+                    match explorer::choose_defaults() {
+                        Ok(()) => action=Some(Action::Inspect),
+                        Err(e) => self.result=Some(Err(e)),
+                    }
                 }
             }else{
-                let (preview, _) = ui.allocate_exact_size(vec2(WIDTH, 144.), Sense::hover());
+                let (preview, _) = ui.allocate_exact_size(vec2(WIDTH, 180.), Sense::hover());
                 let p=ui.painter();
                 p.rect_filled(preview,8,pal.base);
                 use qingbox_shell::Intent;
@@ -136,12 +143,14 @@ impl Dialog {
                     (Intent::Open,Icon::Archive,"查看内容或加入队列"),
                     (Intent::Folder,Icon::Folder,"直接解压，独立目录"),
                     (Intent::Here,Icon::Down,"直接解压，保留已有项"),
-                    (Intent::Create,Icon::Up,"选择文件和文件夹"),
+                    (Intent::ZipFolder,Icon::Up,"单个文件夹，一键生成 ZIP"),
+                    (Intent::Create,Icon::Stack,"自选格式、加密或分卷"),
                 ].into_iter().enumerate() {
                     let y=preview.top()+18.+36.*n as f32;
                     if n>0 {p.hline(preview.left()+14. ..=preview.right()-14.,y-18.,Stroke::new(1.,pal.line));}
                     icon(p,eframe::egui::pos2(preview.left()+22.,y),glyph,pal.accent);
-                    label(p,preview.left()+42.,y,intent.title(),font(14.),pal.ink);
+                    let text = if modern { intent.title_for(std::path::Path::new(if intent==Intent::Folder {"照片.zip"} else {"照片"})) } else { intent.title().to_owned() };
+                    label(p,preview.left()+42.,y,&text,font(14.),pal.ink);
                     p.text(eframe::egui::pos2(preview.right()-14.,y),Align2::RIGHT_CENTER,desc,font(13.),pal.muted);
                 }
                 let description = if needs_setup {
@@ -155,7 +164,7 @@ impl Dialog {
             }
             let outdated = matches!(self.result, Some(Ok(Status::Outdated)));
             if let Some(Err(err)) = &self.result && !needs_setup {
-                ScrollArea::vertical().max_height(68.).show(ui, |ui| {
+                ScrollArea::vertical().max_height(48.).show(ui, |ui| {
                     ui.label(
                         RichText::new(format!("{err:#}"))
                             .font(font(13.))
@@ -188,13 +197,13 @@ impl Dialog {
                 action = Some(Action::Remove);
             }
             let close_style = if self.pending.is_some() { Style::Disabled } else { Style::Outline };
-            let close = button(ui, at(218., 88.), "关闭", None, close_style);
+            let close = button(ui, at(WIDTH-212., 88.), "关闭", None, close_style);
             let style = if operation.is_none() {
                 Style::Disabled
             } else {
                 Style::Primary
             };
-            if button(ui, at(316., 114.), primary, None, style) {
+            if button(ui, at(WIDTH-114., 114.), primary, None, style) {
                 action = operation;
             }
             close

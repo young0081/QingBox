@@ -9,6 +9,14 @@ impl Job<'_> {
         let mut archive = zip::ZipArchive::new(source)?;
         ensure!(archive.len() <= MAX_ENTRIES, "超过 10 万条目上限");
         ensure!(!archive.has_duplicate_names(), "ZIP 存在重复文件名");
+        if !self.list
+            && self.options.selected.is_none()
+            && let Some(n) = archive
+                .decompressed_size()
+                .and_then(|n| u64::try_from(n).ok())
+        {
+            self.progress.set_total(n);
+        }
         let parallel = archive.len() >= 256
             && self.root.is_some()
             && self.options.selected.is_none_or(|s| s.len() >= 256);
@@ -175,6 +183,13 @@ impl Job<'_> {
             }
         }
         if !self.list {
+            if let Some(n) = meta
+                .files
+                .iter()
+                .try_fold(0u64, |sum, f| sum.checked_add(f.size))
+            {
+                self.progress.set_total(n);
+            }
             archive.for_each_entries(|e, reader| {
                 self.visit(&e.name, e.is_directory, Some(e.size), reader)
                     .map_err(|err| io::Error::other(format!("{err:#}")))?;
@@ -244,6 +259,9 @@ impl Job<'_> {
             )?);
         }
         if !self.list {
+            // The catalog has already checked the sum against MAX_BYTES.
+            self.progress
+                .set_total(self.entries.iter().filter_map(|e| e.size).sum());
             // 在一次解码会话内依次写入，避免为每个固实文件重新解码前序数据。
             let mut index = 0;
             rars::extract_volumes_to_with_options(&archives, options, |m| {

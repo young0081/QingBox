@@ -10,7 +10,7 @@ pub struct Images {
     pub cover: TextureHandle,
 }
 
-pub fn init(ctx: &Context) -> Result<Images> {
+pub fn init(ctx: &Context, compact: bool) -> Result<Images> {
     #[cfg(not(windows))]
     let base = PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into()))
         .join("Fonts");
@@ -56,10 +56,13 @@ pub fn init(ctx: &Context) -> Result<Images> {
             ColorImage::from_rgba_unmultiplied([data.width as _, data.height as _], &data.rgba);
         Ok(ctx.load_texture(name, image, TextureOptions::LINEAR))
     };
-    Ok(Images {
-        logo: load("brand", include_bytes!("../../assets/qingbox.png"))?,
-        cover: load("box", include_bytes!("../../assets/unpack.png"))?,
-    })
+    let logo = load("brand", include_bytes!("../../assets/qingbox.png"))?;
+    let cover = if compact {
+        logo.clone()
+    } else {
+        load("box", include_bytes!("../../assets/unpack.png"))?
+    };
+    Ok(Images { logo, cover })
 }
 
 pub fn font(size: f32) -> FontId {

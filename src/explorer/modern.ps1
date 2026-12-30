@@ -22,6 +22,14 @@ function Find-QingBoxMenu {
     if (!$manifest.SelectSingleNode("//*[local-name()='Class' and @Id='6671e3a8-0ad9-48bc-a320-95411b4ab023' and @Path='qingbox_shell.dll']")) {
         throw '发现同名的其他菜单包，已保留原设置。'
     }
+    # Keep recognizing legacy packages for upgrades and removal, but require
+    # a single icon-bearing parent on both selection types for the new layout.
+    $group='6671e3a8-0ad9-48bc-a320-95411b4ab025'
+    $script:hasGroup = $null -ne $manifest.SelectSingleNode("//*[local-name()='Class' and @Id='$group' and @Path='qingbox_shell.dll']")
+    foreach ($type in @('*','Directory')) {
+        $verbs=$manifest.SelectNodes("//*[local-name()='ItemType' and @Type='$type']/*[local-name()='Verb']")
+        $script:hasGroup=$script:hasGroup -and $verbs.Count -eq 1 -and $verbs[0].Clsid -eq $group
+    }
     return $item
 }
 try {
@@ -30,12 +38,17 @@ try {
         throw '此菜单需要 Windows 11，可使用经典菜单。'
     }
     $item=Find-QingBoxMenu
+    $outdated=$false
+    if ($item -and $op -ne 'Remove') {
+        $appVersion=(Get-Item -LiteralPath (Join-Path $dir 'QingBox.exe')).VersionInfo.ProductVersion
+        $outdated=!$script:hasGroup -or [version]$item.Version -lt [version]"$appVersion.0"
+    }
     if ($op -eq 'Remove' -and $item) {
         Remove-AppxPackage -Package $item.PackageFullName
         if (Find-QingBoxMenu) { throw 'Windows 仍在使用菜单包，请稍后重试。' }
         $item=$null
     }
-    if ($op -eq 'Enable' -and !$item) {
+    if ($op -eq 'Enable' -and (!$item -or $outdated)) {
         if (!(Test-Path -LiteralPath $msix -PathType Leaf) -or !(Test-Path -LiteralPath (Join-Path $dir 'qingbox_shell.dll') -PathType Leaf)) {
             throw '缺少一级菜单组件，请运行轻匣安装程序。'
         }
@@ -54,9 +67,11 @@ try {
             if ($proc.ExitCode -ne 0) { throw 'Windows 拒绝了未签名的一级菜单包。经典菜单可通过 Shift+F10 使用。' }
         }
         $item=Find-QingBoxMenu
-        if (!$item) {throw '未能确认本用户的一级菜单注册，请检查系统授权。'}
+        if (!$item -or !$script:hasGroup) {throw '未能确认新版一级菜单注册，请检查系统授权。'}
+        $outdated=[version]$item.Version -lt [version]"$((Get-Item -LiteralPath (Join-Path $dir 'QingBox.exe')).VersionInfo.ProductVersion).0"
     }
     if (!$item) { 'disabled' }
+    elseif ($outdated) { 'outdated' }
     elseif ($item.Status -eq 'Ok' -and (Test-Path -LiteralPath (Join-Path $dir 'qingbox_shell.dll') -PathType Leaf)) { 'enabled' }
     else {throw '菜单包状态异常，请移除后重新安装。'}
 } catch {

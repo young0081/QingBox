@@ -3,6 +3,7 @@
 !*/
 !/.gitignore
 !/README.md
+!/CHANGELOG.md
 !/LICENSE
 !/docs/images/home-1.0.1.png
 !/Cargo.toml

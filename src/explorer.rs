@@ -43,7 +43,7 @@ pub enum Action {
 
 struct Registration {
     path: String,
-    values: Vec<(&'static str, OsString)>,
+    values: Vec<(String, OsString)>,
     children: Vec<Registration>,
 }
 impl Registration {
@@ -54,7 +54,7 @@ impl Registration {
     ) -> Self {
         Self {
             path: path.into(),
-            values,
+            values: values.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
             children,
         }
     }
@@ -81,8 +81,11 @@ fn menu(exe: &Path) -> Vec<Registration> {
             Intent::Here => "Here",
             Intent::Folder => "Folder",
             Intent::Create => "Compress",
+            Intent::ZipFolder => "ZipFolder",
         };
-        let classes: Vec<_> = if intent == Intent::Create {
+        let classes: Vec<_> = if intent == Intent::ZipFolder {
+            vec![String::from("Directory")]
+        } else if intent == Intent::Create {
             vec![String::from("*"), String::from("Directory")]
         } else {
             ARCHIVE_EXTENSIONS
@@ -96,7 +99,15 @@ fn menu(exe: &Path) -> Vec<Registration> {
                 vec![
                     ("MUIVerb", intent.title().into()),
                     ("Icon", quoted(exe, ",0")),
-                    ("MultiSelectModel", "Player".into()),
+                    (
+                        "MultiSelectModel",
+                        if intent == Intent::ZipFolder {
+                            "Single"
+                        } else {
+                            "Player"
+                        }
+                        .into(),
+                    ),
                     ("NeverDefault", OsString::new()),
                 ],
                 vec![
@@ -114,12 +125,31 @@ fn menu(exe: &Path) -> Vec<Registration> {
 }
 
 const PROGID: &str = "QingBox.Archive";
+const APP: &str = "QingBox";
+const CAPABILITIES: &str = r"Software\Classes\QingBox.Archive\Capabilities";
 fn open_with(exe: &Path) -> Vec<Registration> {
+    let mut types = Registration::new("FileAssociations", vec![], vec![]);
+    types.values = ARCHIVE_EXTENSIONS
+        .iter()
+        .map(|ext| (format!(".{ext}"), PROGID.into()))
+        .collect();
     vec![Registration::new(
         PROGID,
         vec![("", "轻匣压缩包".into())],
         vec![
             Registration::leaf("DefaultIcon", "", quoted(exe, ",0")),
+            Registration::new(
+                "Capabilities",
+                vec![
+                    ("ApplicationName", APP.into()),
+                    (
+                        "ApplicationDescription",
+                        "轻匣 · 在本机浏览和解压压缩包".into(),
+                    ),
+                    ("ApplicationIcon", quoted(exe, ",0")),
+                ],
+                vec![types],
+            ),
             Registration::new(
                 "shell",
                 vec![],
@@ -210,7 +240,7 @@ impl Change<'_> {
             (k, false)
         };
         self.present = true;
-        let mut names: Vec<_> = key.values.iter().map(|(name, _)| *name).collect();
+        let mut names: Vec<_> = key.values.iter().map(|(name, _)| name.as_str()).collect();
         if parent.is_none() {
             names.push(OWNER);
             if new {
@@ -244,6 +274,46 @@ impl Change<'_> {
     }
 
     // Only manage our own value in shared extension keys. Leave UserChoice alone.
+    fn registration(&mut self, software: &RegKey) -> Result<()> {
+        let path = "RegisteredApplications";
+        let key = match self.operation {
+            Action::Enable => {
+                software
+                    .create_subkey_transacted_with_flags(path, self.tx, KEY_READ | KEY_WRITE)?
+                    .0
+            }
+            op => {
+                let access = if op == Action::Remove {
+                    KEY_READ | KEY_WRITE
+                } else {
+                    KEY_READ
+                };
+                let Some(key) =
+                    optional(software.open_subkey_transacted_with_flags(path, self.tx, access))?
+                else {
+                    self.current = false;
+                    return Ok(());
+                };
+                key
+            }
+        };
+        if let Some(value) = optional(key.get_raw_value(APP))? {
+            ensure!(
+                value == CAPABILITIES.to_reg_value(),
+                "系统中已有其他 QingBox 注册，已保留原设置。"
+            );
+            self.present = true;
+            if self.operation == Action::Remove {
+                key.delete_value(APP)?;
+            }
+        } else if self.operation == Action::Enable {
+            key.set_value(APP, &CAPABILITIES)?;
+        } else {
+            self.current = false;
+        }
+        Ok(())
+    }
+
     fn associations(&mut self) -> Result<()> {
         use winreg::{RegValue, enums::REG_NONE};
         let empty = RegValue {
@@ -289,7 +359,7 @@ impl Change<'_> {
 }
 
 pub fn apply_feature(
-    root: &RegKey,
+    software: &RegKey,
     exe: &Path,
     operation: Action,
     feature: Feature,
@@ -307,9 +377,12 @@ pub fn apply_feature(
             "请将轻匣移至路径中不含 % 的本地文件夹，再启用。"
         );
     }
+    let classes = software
+        .open_subkey("Classes")
+        .context("无法访问当前用户的文件类型设置")?;
     let tx = Transaction::new().context("无法启动注册表事务")?;
     let mut change = Change {
-        root,
+        root: &classes,
         tx: &tx,
         operation,
         present: false,
@@ -325,6 +398,7 @@ pub fn apply_feature(
     }
     if feature == Feature::OpenWith {
         change.associations()?;
+        change.registration(software)?;
     }
     if operation == Action::Inspect {
         return Ok(if !change.present {
@@ -343,16 +417,67 @@ pub fn apply_feature(
     })
 }
 
+/// An installer update may migrate legacy registrations, but must leave disabled
+/// features and handlers that point at a separate portable copy alone.
+pub fn refresh_owned(software: &RegKey, exe: &Path, feature: Feature) -> Result<bool> {
+    let (anchor, suffix) = match feature {
+        Feature::Menu => (
+            r"Classes\Directory\shell\QingBox.Compress",
+            r#" --create "%1""#,
+        ),
+        Feature::OpenWith => (r"Classes\QingBox.Archive", r#" --open "%1""#),
+        Feature::Modern => anyhow::bail!("一级菜单由 Windows 管理"),
+    };
+    match apply_feature(software, exe, Action::Inspect, feature)? {
+        Status::Enabled => return Ok(true),
+        Status::Disabled => return Ok(false),
+        Status::Outdated => (),
+    }
+    let key = software.open_subkey(anchor)?;
+    let command = key.open_subkey(if feature == Feature::Menu {
+        "command"
+    } else {
+        r"shell\open\command"
+    })?;
+    if !matches_value(&key, OWNER, &SIGNATURE)?
+        || !matches_value(&command, "", &quoted(exe, suffix))?
+    {
+        return Ok(false);
+    }
+    apply_feature(software, exe, Action::Enable, feature)?;
+    Ok(true)
+}
+
 pub fn run(action: Action, feature: Feature) -> Result<Status> {
     let exe = std::env::current_exe().context("无法确定轻匣的位置")?;
-    let classes = HKCU
-        .open_subkey(r"Software\Classes")
+    let software = HKCU
+        .open_subkey("Software")
         .context("无法访问当前用户的设置")?;
-    let status = apply_feature(&classes, &exe, action, feature)?;
+    let status = apply_feature(&software, &exe, action, feature)?;
     if action != Action::Inspect {
         qingbox_windows::refresh_shell();
     }
     Ok(status)
+}
+
+/// Register the current executable as a candidate. Windows owns the actual choice.
+pub fn choose_defaults() -> Result<()> {
+    let uri = if qingbox_shell::is_packaged() {
+        qingbox_shell::application_id().map(|id| {
+            format!(
+                "ms-settings:defaultapps?registeredAUMID={}",
+                id.replace('!', "%21")
+            )
+        })
+    } else {
+        run(Action::Enable, Feature::OpenWith)?;
+        Some(format!("ms-settings:defaultapps?registeredAppUser={APP}"))
+    };
+    ensure!(
+        qingbox_windows::default_apps(uri.as_deref()),
+        "无法启动 Windows 设置。请打开「设置 → 应用 → 默认应用」，搜索 QingBox。"
+    );
+    Ok(())
 }
 
 #[cfg(test)]
