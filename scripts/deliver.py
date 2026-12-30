@@ -11,7 +11,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 root = Path(__file__).resolve().parents[1]
 dist = root / "dist"
-ver = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+ver = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
 stem = "QingBox-" + ver + "-x64"
 portable = dist / (stem + "-portable.zip")
 msix = dist / (stem + (".msix" if "--signed" in sys.argv else "-unsigned.msix"))

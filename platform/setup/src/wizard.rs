@@ -250,6 +250,15 @@ impl Wizard {
         let installing = self.payload.is_some();
         let updating = self.previous.is_some();
         let (heading, sub) = match &self.page {
+            Page::Present
+                if self
+                    .previous
+                    .as_deref()
+                    .is_some_and(|v| v.starts_with("1.1."))
+                    && VERSION.starts_with("1.0.") =>
+            {
+                ("更新轻匣", "本次更正版本号，保留现有功能。请先关闭轻匣。")
+            }
             Page::Present if updating => {
                 ("更新轻匣", "将更新到原安装位置，请先关闭正在运行的轻匣。")
             }

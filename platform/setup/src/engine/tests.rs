@@ -95,6 +95,52 @@ impl Fixture {
 }
 
 #[test]
+fn renumber_only_recognizes_original_builds_and_rechecks_files() -> Result<()> {
+    let f = Fixture::new()?;
+    f.add()?;
+    let key = f.scope.software.open_subkey_with_flags(REG, KEY_WRITE)?;
+    let hash_name = format!("Hash.{APP}");
+    let major = env!("CARGO_PKG_VERSION_MAJOR");
+    let minor = env!("CARGO_PKG_VERSION_MINOR");
+    let patch = env!("CARGO_PKG_VERSION_PATCH").parse::<u32>()?;
+    let next = format!("{major}.{minor}.{}", patch + 1);
+    let bytes = make_payload(b"replacement-")?;
+    let attempt = |v| {
+        update(
+            &f.scope,
+            &f.options.dir,
+            v,
+            &bytes,
+            &digest(&bytes),
+            &|_, _| {},
+        )
+    };
+    for v in [VERSION, &next, "99.0.0"] {
+        f.set_version(v)?;
+        assert_eq!(f.scope.update_from()?, None);
+        assert!(attempt(v).is_err());
+    }
+    f.set_version("1.1.bad")?;
+    assert!(f.scope.update_from().is_err());
+    // Once the 1.0 branch ends these builds will follow ordinary version ordering.
+    if !VERSION.starts_with("1.0.") {
+        return Ok(());
+    }
+    for (v, hash) in update::LEGACY_BUILDS {
+        f.set_version(v)?;
+        key.set_value(&hash_name, &digest(APP.as_bytes()))?;
+        assert_eq!(f.scope.update_from()?, None);
+        assert!(attempt(v).is_err());
+        key.set_value(&hash_name, &hash)?;
+        assert_eq!(f.scope.update_from()?.as_deref(), Some(v));
+        // The fixture has a different executable even though the registry now matches.
+        assert!(attempt(v).is_err());
+        assert_eq!(fs::read(f.options.dir.join(APP))?, APP.as_bytes());
+    }
+    Ok(())
+}
+
+#[test]
 fn update_preserves_files_and_options_and_uninstalls_cleanly() -> Result<()> {
     for classic in [true, false] {
         let mut f = Fixture::new()?;

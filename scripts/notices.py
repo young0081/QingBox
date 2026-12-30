@@ -20,7 +20,7 @@ locked = tomllib.loads((ROOT / "Cargo.lock").read_text(encoding="utf-8"))["packa
 checksums = {(p["name"], p["version"]): p["checksum"] for p in locked if "checksum" in p}
 out = ROOT / "dist/Notices"
 out.mkdir(exist_ok=True, parents=True)
-version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
 packages = sorted((p for p in graph["packages"] if p["source"]), key=lambda p: (p["name"], p["version"]))
 egui = {"egui", "ecolor", "eframe", "egui-winit", "egui_glow", "emath", "epaint", "epaint_default_fonts"}
 texts: dict[str, str] = {}

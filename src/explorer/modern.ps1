@@ -39,9 +39,14 @@ try {
     }
     $item=Find-QingBoxMenu
     $outdated=$false
+    $renumber=$false
     if ($item -and $op -ne 'Remove') {
         $appVersion=(Get-Item -LiteralPath (Join-Path $dir 'QingBox.exe')).VersionInfo.ProductVersion
-        $outdated=!$script:hasGroup -or [version]$item.Version -lt [version]"$appVersion.0"
+        $target=[version]"$appVersion.0"
+        # Only migrate the three original package versions bound to this installation.
+        $renumber=$target.Major -eq 1 -and $target.Minor -eq 0 -and $target.Build -ge 2 -and
+            $item.Version.ToString() -in @('1.1.0.0','1.1.1.0','1.1.2.0')
+        $outdated=$renumber -or !$script:hasGroup -or [version]$item.Version -lt $target
     }
     if ($op -eq 'Remove' -and $item) {
         Remove-AppxPackage -Package $item.PackageFullName
@@ -53,8 +58,21 @@ try {
             throw '缺少一级菜单组件，请运行轻匣安装程序。'
         }
         $unsigned=(Get-AuthenticodeSignature -LiteralPath $msix).Status -eq 'NotSigned'
+        $deploy=@{}
+        $extra=''
+        if ($renumber) {
+            # Only allow a lower version for the exact package shipped by this installer.
+            $record=Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\QingBox'
+            if ($record.'QingBox.Owner' -ne 'QingBox.Setup.v1' -or $record.InstallLocation -ne $dir -or
+                $record.DisplayVersion -ne $appVersion -or
+                $record.'Hash.QingBox.Explorer.msix' -ne (Get-FileHash -LiteralPath $msix -Algorithm SHA256).Hash) {
+                throw '菜单包与当前安装记录不符，未更改已注册的版本。'
+            }
+            $deploy.ForceUpdateFromAnyVersion=$true
+            $extra=' -ForceUpdateFromAnyVersion'
+        }
         try {
-            Add-AppxPackage -Path $msix -ExternalLocation $dir -AllowUnsigned:$unsigned
+            Add-AppxPackage -Path $msix -ExternalLocation $dir -AllowUnsigned:$unsigned @deploy
         } catch {
             if (!$unsigned -or $_.Exception.Message -notmatch '0x80073D2B|0x80070005|0x800702e4') { throw }
             # The only elevated operation is the exact identity package deployment.
@@ -62,13 +80,13 @@ try {
             $safePath=$msix.Replace("'","''")
             $safeDir=$dir.Replace("'","''")
             $digest=(Get-FileHash -LiteralPath $msix -Algorithm SHA256).Hash
-            $command="if ((Get-FileHash -LiteralPath '$safePath' -Algorithm SHA256).Hash -ne '$digest') {exit 3}; Add-AppxPackage -Path '$safePath' -ExternalLocation '$safeDir' -AllowUnsigned -ErrorAction Stop"
+            $command="if ((Get-FileHash -LiteralPath '$safePath' -Algorithm SHA256).Hash -ne '$digest') {exit 3}; Add-AppxPackage -Path '$safePath' -ExternalLocation '$safeDir' -AllowUnsigned$extra -ErrorAction Stop"
             $proc=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -Verb RunAs -Wait -PassThru -ArgumentList ('-NoProfile -NonInteractive -Command "'+$command+'"')
             if ($proc.ExitCode -ne 0) { throw 'Windows 拒绝了未签名的一级菜单包。经典菜单可通过 Shift+F10 使用。' }
         }
         $item=Find-QingBoxMenu
         if (!$item -or !$script:hasGroup) {throw '未能确认新版一级菜单注册，请检查系统授权。'}
-        $outdated=[version]$item.Version -lt [version]"$((Get-Item -LiteralPath (Join-Path $dir 'QingBox.exe')).VersionInfo.ProductVersion).0"
+        $outdated=[version]$item.Version -ne [version]"$((Get-Item -LiteralPath (Join-Path $dir 'QingBox.exe')).VersionInfo.ProductVersion).0"
     }
     if (!$item) { 'disabled' }
     elseif ($outdated) { 'outdated' }

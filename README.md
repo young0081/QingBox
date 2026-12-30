@@ -9,7 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/young0081/QingBox/releases/tag/v1.1.2">下载 v1.1.2</a> ·
+  <a href="https://github.com/young0081/QingBox/releases/tag/v1.0.2">下载 v1.0.2</a> ·
+  <a href="https://github.com/young0081/QingBox/releases">历史版本</a> ·
   <a href="CHANGELOG.md">版本记录</a> ·
   <a href="docs/使用说明.txt">使用说明</a> ·
   <a href="https://github.com/young0081/QingBox/issues">反馈问题</a> ·
@@ -24,10 +25,10 @@
 
 | 下载 | 适合谁 | 使用方法 |
 | --- | --- | --- |
-| [安装版 · QingBox-Setup.exe](https://github.com/young0081/QingBox/releases/download/v1.1.2/QingBox-Setup.exe) | 希望从 Windows 11 一级右键菜单操作文件 | 运行安装器，选择安装位置和菜单选项。可从 Windows「已安装的应用」卸载 |
-| [便携版 · ZIP](https://github.com/young0081/QingBox/releases/download/v1.1.2/QingBox-1.1.2-x64-portable.zip) | 想直接试用或在脚本中调用 | 解压到固定目录，运行 `QingBox.exe`。同目录的 `qingbox-cli.exe` 用于命令行 |
+| [安装版 · QingBox-Setup.exe](https://github.com/young0081/QingBox/releases/download/v1.0.2/QingBox-Setup.exe) | 希望从 Windows 11 一级右键菜单操作文件 | 运行安装器，选择安装位置和菜单选项。可从 Windows「已安装的应用」卸载 |
+| [便携版 · ZIP](https://github.com/young0081/QingBox/releases/download/v1.0.2/QingBox-1.0.2-x64-portable.zip) | 想直接试用或在脚本中调用 | 解压到固定目录，运行 `QingBox.exe`。同目录的 `qingbox-cli.exe` 用于命令行 |
 
-**v1.1.2 未做 Windows 代码签名。** 请从本仓库的 [Releases](https://github.com/young0081/QingBox/releases) 下载。可在下载目录用 PowerShell 核对 [SHA-256 清单](https://github.com/young0081/QingBox/releases/download/v1.1.2/SHA256SUMS.txt) 中的同名文件。校验和用于确认下载内容是否一致，不能验证发布者身份。
+**v1.0.2 未做 Windows 代码签名。** 请从本仓库的 [Releases](https://github.com/young0081/QingBox/releases) 下载。可在下载目录用 PowerShell 核对 [SHA-256 清单](https://github.com/young0081/QingBox/releases/download/v1.0.2/SHA256SUMS.txt) 中的同名文件。校验和用于确认下载内容是否一致，不能验证发布者身份。
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\QingBox-Setup.exe
@@ -35,9 +36,9 @@ Get-FileHash -Algorithm SHA256 .\QingBox-Setup.exe
 
 Windows 11 一级菜单需要注册菜单组件，可能提示管理员确认或受系统策略限制。便携版也可在「右键菜单」中启用经典菜单，按 Shift+F10 或选择「显示更多选项」即可使用。删除或移动便携版前，请先撤销已启用的集成。
 
-## 从旧版更新到 v1.1.2
+## 从旧版更新到 v1.0.2
 
-v1.0.0 仅在本地验证，v1.0.1 是首个公开版。本次公开更新整合了 v1.1.0 和 v1.1.1 的功能，并修复了 Windows 11 右键菜单中的轻匣图标。详见[版本记录](CHANGELOG.md)。
+v1.0.1 是首个公开版。若你安装过标为 v1.1.2 的版本，也可直接更新到 v1.0.2，无需卸载。本次更正了版本号，保留快捷压缩、解压进度窗和右键菜单图标等功能。详见[版本记录](CHANGELOG.md)。
 
 退出轻匣后运行新版安装器，核对原安装位置和版本，点击「立即更新」。安装器会保留快捷方式、偏好和已启用的右键菜单。一级菜单更新可能需要 Windows 授权。便携版可在退出程序后替换同一目录中的文件，并从「右键菜单」更新原有注册。
 

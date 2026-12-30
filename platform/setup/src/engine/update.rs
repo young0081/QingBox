@@ -8,13 +8,44 @@ fn version(text: &str) -> Result<[u32; 3]> {
         .map_err(|_| anyhow::anyhow!("无法识别已安装的版本号。"))
 }
 
+// The first two builds stayed local. The third was briefly published as 1.1.2.
+// Match their original installer records, so a later 1.1.x build with the same
+// display version cannot be replaced. update() also hashes every file on disk.
+pub(super) const LEGACY_BUILDS: [(&str, &str); 3] = [
+    (
+        "1.1.0",
+        "738b524c98bab7daaff0ce4af3de234d47889e06390ce866b747b662b69271f1",
+    ),
+    (
+        "1.1.1",
+        "2304f45601b56cb23705d80b3bb78f729c20baab11101fb89bfaad9025d5bb2b",
+    ),
+    (
+        "1.1.2",
+        "7fcca90d1f03ff24d61ed19a18eb88951d3edef53d6cf99b3c40947e6e4d3060",
+    ),
+];
+
+fn can_update(key: &RegKey, previous: &str) -> Result<bool> {
+    let target = version(VERSION)?;
+    if version(previous)? < target {
+        return Ok(true);
+    }
+    if ([1, 0, 2]..[1, 1, 0]).contains(&target)
+        && let Some((_, expected)) = LEGACY_BUILDS.iter().find(|(v, _)| *v == previous)
+    {
+        return Ok(key.get_value::<String, _>(format!("Hash.{APP}"))? == *expected);
+    }
+    Ok(false)
+}
+
 impl Scope {
     pub fn update_from(&self) -> Result<Option<String>> {
         let Some(key) = self.owned()? else {
             return Ok(None);
         };
         let previous: String = key.get_value("DisplayVersion")?;
-        Ok((version(&previous)? < version(VERSION)?).then_some(previous))
+        Ok(can_update(&key, &previous)?.then_some(previous))
     }
 }
 
@@ -54,6 +85,7 @@ pub fn update(
     ensure!(
         key.get_value::<String, _>("QingBox.Owner")? == OWNER
             && key.get_value::<String, _>("DisplayVersion")? == previous
+            && can_update(&key, previous)?
             && Path::new(&key.get_value::<OsString, _>("InstallLocation")?) == dir,
         "安装记录发生变化，已停止更新。"
     );

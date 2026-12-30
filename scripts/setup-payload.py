@@ -1,5 +1,6 @@
 """Build only the explicit files consumed by the installer. No absolute member paths."""
 import hashlib
+import tomllib
 from pathlib import Path
 import zipfile
 import xml.etree.ElementTree as XML
@@ -28,6 +29,8 @@ with zipfile.ZipFile(files["QingBox.Explorer.msix"]) as z:
     assert 'windows.fileExplorerContextMenus' in manifest
     assert 'Type="Directory"' in manifest and 'Type="*"' in manifest
     tree = XML.fromstring(manifest)
+    version = tomllib.loads((root/"Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
+    assert tree.find("{*}Identity").get("Version") == version + ".0"
     group = "6671e3a8-0ad9-48bc-a320-95411b4ab025"
     assert tree.find(f".//{{*}}Class[@Id='{group}'][@Path='qingbox_shell.dll']") is not None
     for kind in ("*", "Directory"):
