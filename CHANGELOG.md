@@ -17,7 +17,7 @@
 
 ### 旧编号说明
 
-v1.1.0 和 v1.1.1 仅在本地构建。原先发布的 [v1.1.2](https://github.com/young0081/QingBox/releases/tag/v1.1.2) 已由 v1.0.2 取代，原标签和下载文件仍保留。后续本地开发使用 `-dev` 后缀，正式版单独编号。
+v1.1.0 和 v1.1.1 仅在本地构建。旧编号 v1.1.2 的发行包已下架，已安装的用户可直接运行 [v1.0.2 安装器](https://github.com/young0081/QingBox/releases/download/v1.0.2/QingBox-Setup.exe) 更新，无需卸载。后续本地开发使用 `-dev` 后缀，正式版单独编号。
 
 ## v1.0.1 · 首个公开版 · 2026-12-30
 
