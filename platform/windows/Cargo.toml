@@ -1,5 +1,6 @@
 [package]
 name = "qingbox-windows"
+license.workspace = true
 version = "1.0.1"
 publish = false
 edition = "2024"

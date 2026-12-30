@@ -20,7 +20,9 @@ cli = dist / "qingbox-cli.exe"
 notes = dist / "Notices/THIRD-PARTY-NOTICES.txt"
 manual = root / "docs/使用说明.txt"
 assert ver in manual.read_text(encoding="utf-8")
-assert ver in notes.read_text(encoding="utf-8").splitlines()[0]
+notices_text = notes.read_text(encoding="utf-8")
+assert ver in notices_text.splitlines()[0]
+assert (root / "LICENSE").read_text(encoding="utf-8").strip() in notices_text
 assert exe.stat().st_size <= 12 * (1 << 20), "Desktop executable exceeds 12 MiB"
 assert subprocess.check_output([cli, "--version"]).strip().decode() == f"QingBox {ver}"
 assert msix.is_file()
@@ -67,7 +69,10 @@ with tempfile.TemporaryDirectory(dir=root/"target") as work:
 print(f"Portable ZIP verified: {len(members)} files, {portable.stat().st_size} bytes.")
 installer=dist/"QingBox-Setup.exe"
 uninstaller=dist/"QingBox-Uninstall.exe"
-payload=(root/"target/setup-payload.zip").read_bytes()
+setup_archive = root / "target/setup-payload.zip"
+with ZipFile(setup_archive) as archive:
+    assert archive.read("Notices/THIRD-PARTY-NOTICES.txt") == notes.read_bytes()
+payload=setup_archive.read_bytes()
 assert payload in installer.read_bytes()
 assert payload not in uninstaller.read_bytes()
 files = [installer,uninstaller,portable,msix,exe,cli] + sorted((dist/"Notices").rglob("*"))

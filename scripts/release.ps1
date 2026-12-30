@@ -6,8 +6,17 @@ param(
 )
 $ErrorActionPreference="Stop"
 $oldPath=$env:Path
+$oldFlags=$env:CARGO_ENCODED_RUSTFLAGS
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
+    # Avoid embedding the build machine's user and repository paths in Rust diagnostics.
+    $cargoHome=if($env:CARGO_HOME){[IO.Path]::GetFullPath($env:CARGO_HOME)}else{Join-Path $HOME ".cargo"}
+    $flags=if($oldFlags){$oldFlags}else{($env:RUSTFLAGS -split '\s+' -ne '') -join [char]31}
+    $env:CARGO_ENCODED_RUSTFLAGS=(@(
+        $flags
+        "--remap-path-prefix=$cargoHome=cargo"
+        "--remap-path-prefix=$($PWD.Path)=qingbox"
+    ) | Where-Object { $_ }) -join [char]31
     if (!(Get-Command cargo -ErrorAction SilentlyContinue)) {
         $rustup=if($env:RUSTUP_HOME){$env:RUSTUP_HOME}else{Join-Path $HOME ".rustup"}
         $found=Get-ChildItem -Path "$rustup\toolchains\*-x86_64-pc-windows-msvc\bin\cargo.exe" |
@@ -52,6 +61,7 @@ try {
     if ($LASTEXITCODE) {throw "Delivery verification failed"}
     Get-Content -LiteralPath dist/SHA256SUMS.txt
 } finally {
+    $env:CARGO_ENCODED_RUSTFLAGS=$oldFlags
     $env:Path=$oldPath
     Pop-Location
 }

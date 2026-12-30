@@ -189,6 +189,42 @@ fn locked_file_keeps_removal_retryable() -> Result<()> {
     Ok(())
 }
 #[test]
+fn cleanup_after_wizard_exit_only_removes_matching_uninstaller() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().join("QingBox");
+    fs::create_dir(&dir)?;
+    let exe = dir.join(UNINSTALL);
+    fs::write(&exe, b"uninstaller")?;
+    fs::write(dir.join("keep.zip"), b"user")?;
+    // Keep a handle to the exited child so Windows cannot reuse its process ID.
+    let mut child = Command::new(std::env::current_exe()?)
+        .arg("--list")
+        .stdout(std::process::Stdio::null())
+        .spawn()?;
+    assert!(child.wait()?.success());
+    let ps = qingbox_windows::windows_directory()
+        .context("找不到 Windows 目录")?
+        .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    for (contents, expected) in [(b"other".as_slice(), false), (b"uninstaller", true)] {
+        let result = Command::new(&ps)
+            .env("QINGBOX_SOURCE", &exe)
+            .env("QINGBOX_HASH", digest(contents))
+            .env("QINGBOX_PID", child.id().to_string())
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                include_str!("../finish.ps1"),
+            ])
+            .output()?;
+        assert_eq!(result.status.success(), expected, "{result:?}");
+        assert_eq!(exe.exists(), !expected);
+        assert_eq!(fs::read(dir.join("keep.zip"))?, b"user");
+    }
+    Ok(())
+}
+
+#[test]
 fn unknown_paths_blocked() {
     for bad in [
         r"C:\",

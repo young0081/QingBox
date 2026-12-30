@@ -2,6 +2,9 @@
 *
 !*/
 !/.gitignore
+!/README.md
+!/LICENSE
+!/docs/images/home-1.0.1.png
 !/Cargo.toml
 !/Cargo.lock
 !/build.rs

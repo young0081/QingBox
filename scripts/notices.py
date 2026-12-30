@@ -26,7 +26,11 @@ egui = {"egui", "ecolor", "eframe", "egui-winit", "egui_glow", "emath", "epaint"
 texts: dict[str, str] = {}
 rows = []
 index = [
-    "QingBox " + version + " | Third-party notices",
+    "QingBox " + version + " | License and third-party notices",
+    "",
+    (ROOT / "LICENSE").read_text(encoding="utf-8").strip(),
+    "",
+    "======== Third-party notices ========",
     "Windows x64 dependency inventory, including build dependencies.",
     "Package entries identify original sources and refer to the full notices below.",
     "MPL-2.0 source archives are provided unmodified in the sources folder.",
