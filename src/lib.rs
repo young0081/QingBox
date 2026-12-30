@@ -5,6 +5,7 @@ pub mod explorer;
 mod guard;
 mod pack;
 mod staging;
+mod zip_io;
 pub use staging::{Interrupted, Stage};
 
 pub use archive::{
@@ -31,7 +32,7 @@ const BLOCK: usize = 128 * 1024;
 
 #[derive(Default)]
 struct Counters {
-    cancel: AtomicBool,
+    cancel: Arc<AtomicBool>,
     bytes: AtomicU64,
     total: AtomicU64,
     entries: AtomicU64,
@@ -94,7 +95,7 @@ pub struct Entry {
     pub size: Option<u64>,
 }
 
-/// 复用任务缓冲区。读取到 EOF，让校验和错误有机会返回。
+/// 读到 EOF 以验证校验和。输出端由文件或归档的所有者负责结束和刷新。
 fn transfer(
     input: &mut dyn Read,
     output: &mut dyn Write,
@@ -117,13 +118,39 @@ fn transfer(
         output.write_all(&buffer[..n])?;
     }
     ensure!(size.is_none_or(|total| count == total), "条目数据不完整");
-    output.flush()?;
     Ok(())
+}
+
+fn workers(limit: usize) -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(limit)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transfer_never_flushes_an_archive_entry() {
+        struct Writer;
+        impl Write for Writer {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                panic!("a transfer must not flush a shared archive writer")
+            }
+        }
+        transfer(
+            &mut b"1234".as_slice(),
+            &mut Writer,
+            Some(4),
+            &Progress::default(),
+            &mut [0; 2],
+        )
+        .unwrap();
+    }
 
     #[test]
     fn cancellation_between_blocks_stops_further_output() {

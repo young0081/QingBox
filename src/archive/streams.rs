@@ -1,5 +1,5 @@
 use super::Job;
-use crate::{BLOCK, MAX_BYTES, Progress};
+use crate::{MAX_BYTES, Progress};
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     io::{self, BufRead, BufReader, Read},
@@ -38,7 +38,9 @@ impl Job<'_> {
             .to_ascii_lowercase();
         let (reader, single, compound): (Box<dyn Read>, _, _) = if magic.starts_with(b"\x1F\x8B") {
             (
-                Box::new(flate2::read::MultiGzDecoder::new(source)),
+                Box::new(flate2::bufread::MultiGzDecoder::new(
+                    BufReader::with_capacity(256 << 10, source),
+                )),
                 "GZ",
                 "TAR.GZ",
             )
@@ -74,7 +76,11 @@ impl Job<'_> {
 
         // 额外 1 GiB 留给 TAR 头部、填充及尾块。条目本身仍受 64 GiB 的独立限制。
         let mut data = BufReader::with_capacity(
-            BLOCK,
+            if single == "TAR" {
+                512 << 10
+            } else {
+                256 << 10
+            },
             Bounded {
                 inner: reader,
                 progress: self.progress,

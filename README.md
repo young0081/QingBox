@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/young0081/QingBox/releases/tag/v1.0.3">下载 v1.0.3</a> ·
+  <a href="https://github.com/young0081/QingBox/releases/tag/v1.0.4">下载 v1.0.4</a> ·
   <a href="https://github.com/young0081/QingBox/releases">历史版本</a> ·
   <a href="CHANGELOG.md">版本记录</a> ·
   <a href="docs/使用说明.txt">使用说明</a> ·
@@ -25,10 +25,10 @@
 
 | 下载 | 适合谁 | 使用方法 |
 | --- | --- | --- |
-| [安装版 · QingBox-Setup.exe](https://github.com/young0081/QingBox/releases/download/v1.0.3/QingBox-Setup.exe) | 希望从 Windows 11 一级右键菜单操作文件 | 运行安装器，选择安装位置和菜单选项。可从 Windows「已安装的应用」卸载 |
-| [便携版 · ZIP](https://github.com/young0081/QingBox/releases/download/v1.0.3/QingBox-1.0.3-x64-portable.zip) | 想直接试用或在脚本中调用 | 解压到固定目录，运行 `QingBox.exe`。同目录的 `qingbox-cli.exe` 用于命令行 |
+| [安装版 · QingBox-Setup.exe](https://github.com/young0081/QingBox/releases/download/v1.0.4/QingBox-Setup.exe) | 希望从 Windows 11 一级右键菜单操作文件 | 运行安装器，选择安装位置和菜单选项。可从 Windows「已安装的应用」卸载 |
+| [便携版 · ZIP](https://github.com/young0081/QingBox/releases/download/v1.0.4/QingBox-1.0.4-x64-portable.zip) | 想直接试用或在脚本中调用 | 解压到固定目录，运行 `QingBox.exe`。同目录的 `qingbox-cli.exe` 用于命令行 |
 
-**v1.0.3 未做 Windows 代码签名。** 请从本仓库的 [Releases](https://github.com/young0081/QingBox/releases) 下载。可在下载目录用 PowerShell 核对 [SHA-256 清单](https://github.com/young0081/QingBox/releases/download/v1.0.3/SHA256SUMS.txt) 中的同名文件。校验和用于确认下载内容是否一致，不能验证发布者身份。
+**v1.0.4 未做 Windows 代码签名。** 请从本仓库的 [Releases](https://github.com/young0081/QingBox/releases) 下载。可在下载目录用 PowerShell 核对 [SHA-256 清单](https://github.com/young0081/QingBox/releases/download/v1.0.4/SHA256SUMS.txt) 中的同名文件。校验和用于确认下载内容是否一致，不能验证发布者身份。
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\QingBox-Setup.exe
@@ -38,7 +38,7 @@ Windows 11 一级菜单需要注册菜单组件，可能提示管理员确认或
 
 ## 从旧版更新
 
-v1.0.1 是首个公开版。v1.0.3 安装器可从 v1.0.1、v1.0.2、v1.0.3 的开发版和此前标为 v1.1.2 的原版安装包直接更新，无需卸载。详见[版本记录](CHANGELOG.md)。
+v1.0.1 是首个公开版。v1.0.4 安装器可从 v1.0.1、v1.0.2、v1.0.3、v1.0.3 的开发版、v1.0.4-dev.1 和此前标为 v1.1.2 的原版安装包直接更新，无需卸载。详见[版本记录](CHANGELOG.md)。
 
 退出轻匣后运行新版安装器，核对原安装位置和版本，点击「立即更新」。安装器会保留快捷方式、偏好和已启用的右键菜单。一级菜单更新可能需要 Windows 授权。便携版可在退出程序后替换同一目录中的文件，并从「右键菜单」更新原有注册。
 

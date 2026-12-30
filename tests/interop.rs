@@ -115,6 +115,24 @@ fn rar_fixtures() {
                 fs::read(cwd.join("reference").join(&item.name)).unwrap()
             );
         }
+        let item = listing.entries.iter().rfind(|e| !e.directory).unwrap();
+        let selected = std::collections::HashSet::from([item.name.clone()]);
+        let subset = process_with(
+            &input,
+            Action::Extract(cwd),
+            &Progress::default(),
+            ReadOptions {
+                selected: Some(&selected),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .output
+        .unwrap();
+        assert_eq!(
+            fs::read(subset.join(&item.name)).unwrap(),
+            fs::read(result.join(&item.name)).unwrap()
+        );
     }
 }
 
@@ -404,6 +422,66 @@ fn qingbox_encrypted_volumes_in_seven_zip() {
 }
 
 #[test]
+#[ignore = "requires local 7-Zip"]
+fn encrypted_mixed_batches_and_large_streams() {
+    let seven = std::env::var("QINGBOX_7Z").unwrap();
+    let d = tempdir().unwrap();
+    let root = d.path();
+    let big = b"abc/1234".repeat((1 << 20) + 777);
+    let inputs = ["before", "large", "empty", "folder", "after"].map(|n| root.join(n));
+    fs::write(&inputs[0], b"one").unwrap();
+    fs::write(&inputs[1], &big).unwrap();
+    fs::write(&inputs[2], []).unwrap();
+    fs::create_dir(&inputs[3]).unwrap();
+    fs::write(&inputs[4], b"two").unwrap();
+    for format in [PackFormat::Seven, PackFormat::Zip, PackFormat::ZipStore] {
+        let name = format!("mixed-{format:?}{}", format.suffix());
+        let archive = root.join(&name);
+        let progress = Progress::default();
+        qingbox::create_archive_with_password(
+            &inputs,
+            &archive,
+            format,
+            &progress,
+            Some("sample-pass"),
+        )
+        .unwrap();
+        assert_eq!(progress.bytes(), big.len() as u64 + 6);
+        assert!(needs_password(
+            &process(&archive, Action::Test, &Progress::default()).unwrap_err()
+        ));
+        let options = ReadOptions {
+            password: Some("sample-pass"),
+            ..Default::default()
+        };
+        let out = process_with(
+            &archive,
+            Action::Extract(root),
+            &Progress::default(),
+            options,
+        )
+        .unwrap()
+        .output
+        .unwrap();
+        let reference = format!("external-{format:?}");
+        run(
+            &seven,
+            root,
+            &["x", &name, "-psample-pass", &format!("-o{reference}")],
+        );
+        for dir in [out, root.join(reference)] {
+            assert!(dir.join("folder").is_dir());
+            for file in inputs.iter().filter(|p| p.is_file()) {
+                assert!(
+                    fs::read(dir.join(file.file_name().unwrap())).unwrap()
+                        == fs::read(file).unwrap()
+                );
+            }
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires Windows tar and 7-Zip"]
 fn external_disk_images() {
     let seven = std::env::var("QINGBOX_7Z").unwrap();
@@ -445,9 +523,15 @@ fn solid_archive_late_selection_and_stream_integrity() {
     run(
         &seven,
         d.path(),
-        &["a", "-mx=1", "-ms=on", "-mmt=2", "large.7z", "solid"],
+        &["a", "-mx=1", "-ms=128m", "-mmt=2", "large.7z", "solid"],
     );
     let path = d.path().join("large.7z");
+    let meta = sevenz_rust2::Archive::open(&path).unwrap();
+    assert_eq!(
+        meta.blocks.len(),
+        1,
+        "fixture must contain a single solid block"
+    );
     let selected = HashSet::from(["solid/063.dat".to_owned()]);
     let progress = Progress::default();
     let out = process_with(

@@ -3,7 +3,7 @@ members = ["platform/windows", "platform/shell", "platform/setup"]
 resolver = "3"
 
 [workspace.package]
-version = "1.0.3"
+version = "1.0.4"
 license = "MIT"
 
 [package]
@@ -48,6 +48,25 @@ winreg = { version = "0.56", features = ["transactions"] }
 [profile.release]
 opt-level = 3
 strip = true
+
+# Keep the desktop binary within the packaging budget. Codec crates stay at -O3.
+[profile.release.package.egui]
+opt-level = "s"
+
+[profile.release.package.epaint]
+opt-level = "s"
+
+[profile.release.package.eframe]
+opt-level = "s"
+
+[profile.release.package.image]
+opt-level = "s"
+
+[profile.release.package.winit]
+opt-level = "s"
+
+[profile.release.package.egui_glow]
+opt-level = "s"
 
 [lints.rust]
 unsafe_code = "forbid"

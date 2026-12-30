@@ -4,6 +4,7 @@ use std::{
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 pub(super) const MAX_PARTS: usize = 512;
@@ -29,7 +30,7 @@ struct Part {
 
 /// 使用偏移表随机定位，读跨卷内容时只需保持一个文件句柄。
 pub(super) struct Parts {
-    parts: Vec<Part>,
+    parts: Arc<[Part]>,
     end: u64,
     pos: u64,
     active: usize,
@@ -37,9 +38,24 @@ pub(super) struct Parts {
 }
 
 impl Parts {
+    /// Reuse the volume map, but never duplicate the OS file cursor with try_clone.
+    pub(super) fn reopen(&self) -> io::Result<Self> {
+        let current = File::open(&self.parts[0].path)?;
+        if current.metadata()?.len() != self.parts.get(1).map_or(self.end, |p| p.start) {
+            return Err(io::Error::other("读取过程中压缩包大小变化"));
+        }
+        Ok(Self {
+            parts: self.parts.clone(),
+            end: self.end,
+            pos: 0,
+            active: 0,
+            current,
+        })
+    }
+
     pub fn zone(&self) -> Result<Option<u8>> {
         let mut zone = None;
-        for part in &self.parts {
+        for part in self.parts.iter() {
             zone = zone.max(super::zone::read(&part.path)?);
         }
         Ok(zone)
@@ -81,7 +97,7 @@ impl Parts {
             }
         }
         Ok(Self {
-            parts,
+            parts: parts.into(),
             end,
             pos: 0,
             active: 0,
@@ -117,6 +133,10 @@ impl Read for Parts {
 }
 
 impl Seek for Parts {
+    fn stream_position(&mut self) -> io::Result<u64> {
+        Ok(self.pos)
+    }
+
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
         let offset = match to {
             SeekFrom::Start(n) => Some(n),
@@ -124,7 +144,8 @@ impl Seek for Parts {
             SeekFrom::End(n) => self.end.checked_add_signed(n),
         }
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "文件偏移量越界"))?;
-        if offset >= self.parts[self.active].start
+        if offset != self.pos
+            && offset >= self.parts[self.active].start
             && self
                 .parts
                 .get(self.active + 1)
@@ -135,5 +156,35 @@ impl Seek for Parts {
         }
         self.pos = offset;
         Ok(offset)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reopened_volume_readers_keep_independent_offsets() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("parts.zip.001");
+        fs::write(&first, b"abcde").unwrap();
+        fs::write(first.with_extension("002"), b"fghij").unwrap();
+        let mut a = Parts::open(&first, &Progress::default()).unwrap();
+        a.seek(SeekFrom::Start(3)).unwrap();
+        let mut b = a.reopen().unwrap();
+        assert!(Arc::ptr_eq(&a.parts, &b.parts));
+        let mut buf = [0; 3];
+        b.read_exact(&mut buf).unwrap();
+        assert_eq!(&buf, b"abc");
+        a.read_exact(&mut buf).unwrap();
+        assert_eq!(&buf, b"def");
+        b.seek(SeekFrom::End(-3)).unwrap();
+        b.read_exact(&mut buf).unwrap();
+        assert_eq!(&buf, b"hij");
+        a.read_exact(&mut buf).unwrap();
+        assert_eq!(&buf, b"ghi");
+        b.seek(SeekFrom::Start(4)).unwrap();
+        b.read_exact(&mut buf).unwrap();
+        assert_eq!(&buf, b"efg");
     }
 }

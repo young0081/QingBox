@@ -1,112 +1,10 @@
-use super::{Job, PasswordRequired, ZipEncoding, ordinary_mode, volumes};
+use super::{Job, PasswordRequired, ordinary_mode, volumes};
 use crate::{MAX_BYTES, MAX_ENTRIES, Progress, guard::normalize};
 use anyhow::{Context, Result, ensure};
 use std::io::{self, Read, Seek, Write};
 use std::{fs::File, path::Path};
 
 impl Job<'_> {
-    pub(super) fn zip(&mut self, source: impl Read + Seek) -> Result<()> {
-        let mut archive = zip::ZipArchive::new(source)?;
-        ensure!(archive.len() <= MAX_ENTRIES, "超过 10 万条目上限");
-        ensure!(!archive.has_duplicate_names(), "ZIP 存在重复文件名");
-        if !self.list
-            && self.options.selected.is_none()
-            && let Some(n) = archive
-                .decompressed_size()
-                .and_then(|n| u64::try_from(n).ok())
-        {
-            self.progress.set_total(n);
-        }
-        let parallel = archive.len() >= 256
-            && self.root.is_some()
-            && self.options.selected.is_none_or(|s| s.len() >= 256);
-        let mut pending = None;
-        for i in 0..archive.len() {
-            let meta = archive.by_index_data(i)?;
-            let encrypted = meta.encrypted();
-            ensure!(
-                !meta.is_symlink() && meta.external_attributes() & 0x400 == 0,
-                "不支持链接或重解析点"
-            );
-            ordinary_mode(meta.unix_mode().unwrap_or_default())?;
-            // ZIP 通用标志第 11 位明确指定 UTF-8，旧代码页只适用于未标记的文件名。
-            let encoding = match self.options.encoding {
-                ZipEncoding::Standard => None,
-                ZipEncoding::Utf8 => Some(encoding_rs::UTF_8),
-                ZipEncoding::Gbk => Some(encoding_rs::GBK),
-                ZipEncoding::Big5 => Some(encoding_rs::BIG5),
-                ZipEncoding::ShiftJis => Some(encoding_rs::SHIFT_JIS),
-            };
-            let name = if let Some(encoding) = encoding
-                && meta.flags().as_u16() & (1 << 11) == 0
-            {
-                encoding
-                    .decode_without_bom_handling_and_without_replacement(meta.name_raw())
-                    .context("文件名无法按此编码读取，请改用其他编码")?
-                    .into_owned()
-            } else {
-                meta.name()?.into_owned()
-            };
-            // 某些双字节字符的尾字节恰为 0x5C，需在解码后判断目录分隔符。
-            let directory = name.ends_with(['/', '\\']);
-            let size = meta.size();
-            ensure!(!directory || size == 0, "目录不能包含文件数据");
-            if directory && matches!(name.as_str(), "." | "./" | ".\\") {
-                continue;
-            }
-            let entry = self
-                .catalog
-                .add(&name, directory, Some(size), self.progress)?;
-            if !self.list && self.selected(&entry.name) {
-                if directory {
-                    self.writer(&entry.name, true, Some(size))?;
-                } else {
-                    let mut input = if encrypted {
-                        let pass = self.options.password.ok_or(PasswordRequired)?;
-                        archive.by_index_decrypt(i, pass.as_bytes())?
-                    } else {
-                        archive.by_index(i)?
-                    };
-                    if parallel && size <= super::small::LIMIT {
-                        let target = self
-                            .prepare(&entry.name, false, Some(size))?
-                            .context("未找到解压路径")?;
-                        let mut contents = Vec::with_capacity(size as usize);
-                        crate::transfer(
-                            &mut input,
-                            &mut contents,
-                            Some(size),
-                            self.progress,
-                            &mut self.buffer,
-                        )
-                        .with_context(|| format!("读取 {} 失败", entry.name))?;
-                        if pending.is_none() {
-                            pending = Some(super::small::Writes::new(self.progress, self.zone)?);
-                        }
-                        if let Some(queue) = &mut pending {
-                            queue.send(target, contents)?;
-                        }
-                    } else {
-                        let mut output = self.writer(&entry.name, false, Some(size))?;
-                        crate::transfer(
-                            &mut input,
-                            &mut output,
-                            Some(size),
-                            self.progress,
-                            &mut self.buffer,
-                        )
-                        .with_context(|| format!("读取或写入 {} 失败", entry.name))?;
-                    }
-                }
-            }
-            self.entries.push(entry);
-        }
-        if let Some(mut queue) = pending {
-            queue.finish()?;
-        }
-        Ok(())
-    }
-
     pub(super) fn cab(&mut self, header: &[u8], mut source: impl Read + Seek) -> Result<()> {
         ensure!(header.len() >= 36, "CAB 文件头不完整");
         let flags = u16::from_le_bytes([header[30], header[31]]);
@@ -141,36 +39,24 @@ impl Job<'_> {
             self.progress.check()?;
             let entry = self.entries[index].clone();
             let mut input = cab.read_file(&raw)?;
-            let mut output = self.writer(&entry.name, false, entry.size)?;
-            crate::transfer(
-                &mut input,
-                &mut output,
-                entry.size,
-                self.progress,
-                &mut self.buffer,
-            )
-            .with_context(|| format!("读取或写入 {} 失败", entry.name))?;
+            self.extract_entry(&entry, &mut input)?;
         }
         Ok(())
     }
 
-    pub(super) fn seven(&mut self, source: impl Read + Seek) -> Result<()> {
-        use sevenz_rust2::{ArchiveReader, Password};
-        let mut archive = ArchiveReader::new_with_memory_limit(
-            source,
-            self.options
-                .password
-                .map(Password::from)
-                .unwrap_or_else(Password::empty),
-            256 * 1024,
-        )?;
-        let meta = archive.archive();
+    pub(super) fn seven(&mut self, mut source: impl Read + Seek) -> Result<()> {
+        use sevenz_rust2::{Archive, BlockDecoder, Password};
+        let password = self
+            .options
+            .password
+            .map(Password::from)
+            .unwrap_or_else(Password::empty);
+        let meta = Archive::read_with_memory_limit(&mut source, &password, 256 * 1024)?;
         ensure!(meta.files.len() <= MAX_ENTRIES, "超过 10 万条目上限");
+        let mut blocks = vec![false; meta.blocks.len()];
+        let mut indices = Vec::with_capacity(meta.files.len());
         for (i, e) in meta.files.iter().enumerate() {
             self.progress.check()?;
-            if !self.list && self.options.password.is_none() && meta.is_file_encrypted(i) {
-                return Err(PasswordRequired.into());
-            }
             ensure!(
                 !e.is_anti_item && e.windows_attributes & 0x400 == 0,
                 "不支持删除标记或链接"
@@ -178,21 +64,62 @@ impl Job<'_> {
             if e.windows_attributes & 0x8000 != 0 {
                 ordinary_mode(e.windows_attributes >> 16)?;
             }
-            if self.list {
-                self.visit(&e.name, e.is_directory, Some(e.size), &mut io::empty())?;
+            ensure!(!e.is_directory || !e.has_stream, "7Z 目录不能包含数据流");
+            ensure!(e.has_stream || e.size == 0, "7Z 缺少文件数据流");
+            if e.is_directory && matches!(e.name.as_str(), "." | "./" | ".\\") {
+                indices.push(None);
+                continue;
+            }
+            let entry = self
+                .catalog
+                .add(&e.name, e.is_directory, Some(e.size), self.progress)?;
+            if e.has_stream {
+                let block = meta.stream_map.file_block_index[i].context("7Z 缺少压缩块")?;
+                blocks[block] |= self.selected(&entry.name);
+            }
+            indices.push(Some(self.entries.len()));
+            self.entries.push(entry);
+        }
+        if self.list {
+            return Ok(());
+        }
+        // An independent block can be omitted. Within a selected solid block,
+        // consume every substream once, including unselected history and CRCs.
+        let mut total = 0;
+        for (i, file) in meta.files.iter().enumerate() {
+            self.progress.check()?;
+            // An empty file can occur between substreams in an encrypted
+            // solid block. It needs neither a decoder nor a password.
+            if !file.has_stream {
+                let Some(index) = indices[i].take() else {
+                    continue;
+                };
+                let entry = self.entries[index].clone();
+                if self.selected(&entry.name) {
+                    self.writer(&entry.name, entry.directory, entry.size)?;
+                }
+            } else if meta.stream_map.file_block_index[i].is_some_and(|b| blocks[b]) {
+                if self.options.password.is_none() && meta.is_file_encrypted(i) {
+                    return Err(PasswordRequired.into());
+                }
+                total += file.size; // All streams were counted by Catalog above.
             }
         }
-        if !self.list {
-            if let Some(n) = meta
-                .files
-                .iter()
-                .try_fold(0u64, |sum, f| sum.checked_add(f.size))
-            {
-                self.progress.set_total(n);
+        self.progress.set_total(total);
+        for (block, wanted) in blocks.iter().enumerate() {
+            self.progress.check()?;
+            if !wanted {
+                continue;
             }
-            archive.for_each_entries(|e, reader| {
-                self.visit(&e.name, e.is_directory, Some(e.size), reader)
-                    .map_err(|err| io::Error::other(format!("{err:#}")))?;
+            let mut index = meta.stream_map.block_first_file_index[block];
+            let decoder = BlockDecoder::new(1, block, &meta, &password, &mut source);
+            decoder.for_each_entries(&mut |_, reader| {
+                let entry = indices[index];
+                index += 1;
+                if let Some(entry) = entry {
+                    self.extract_entry(&self.entries[entry].clone(), reader)
+                        .map_err(|err| io::Error::other(format!("{err:#}")))?;
+                }
                 Ok(true)
             })?;
         }
@@ -238,11 +165,10 @@ impl Job<'_> {
             ensure!(volume.is_volume(), "RAR 后续文件不是分卷");
             archives.push(volume);
         }
+        let subset =
+            self.options.selected.is_some() && !archives.iter().any(rars::Archive::is_solid);
         for member in rars::volume_members(&archives)? {
             let m = member.meta;
-            if !self.list && self.options.password.is_none() && m.is_encrypted {
-                return Err(PasswordRequired.into());
-            }
             ensure!(!m.is_split_before && !m.is_split_after, "RAR 分卷不完整");
             ensure!(!m.is_redirection, "不支持 RAR 链接");
             match m.attr_source() {
@@ -251,41 +177,82 @@ impl Job<'_> {
                 _ => (),
             }
             let name = std::str::from_utf8(m.name_bytes())?;
-            self.entries.push(self.catalog.add(
-                name,
-                m.is_directory,
-                Some(m.unpacked_size),
-                self.progress,
-            )?);
+            let entry =
+                self.catalog
+                    .add(name, m.is_directory, Some(m.unpacked_size), self.progress)?;
+            if !self.list
+                && self.options.password.is_none()
+                && m.is_encrypted
+                && (!subset || self.selected(&entry.name))
+            {
+                return Err(PasswordRequired.into());
+            }
+            self.entries.push(entry);
         }
         if !self.list {
-            // The catalog has already checked the sum against MAX_BYTES.
-            self.progress
-                .set_total(self.entries.iter().filter_map(|e| e.size).sum());
-            // 在一次解码会话内依次写入，避免为每个固实文件重新解码前序数据。
-            let mut index = 0;
-            rars::extract_volumes_to_with_options(&archives, options, |m| {
-                self.progress.check()?;
-                let name = std::str::from_utf8(m.name_bytes()).map_err(io::Error::other)?;
-                let name = normalize(name).map_err(io::Error::other)?;
-                if !self
-                    .entries
-                    .get(index)
-                    .is_some_and(|e| e.name == name && e.directory == m.is_directory)
-                {
-                    return Err(io::Error::other("RAR 条目顺序或名称不一致").into());
-                }
-                let size = self.entries[index].size;
-                index += 1;
-                let inner = self
-                    .writer(&name, m.is_directory, size)
-                    .map_err(io::Error::other)?;
-                Ok(Box::new(Metered {
-                    inner,
-                    progress: self.progress.clone(),
-                }))
-            })?;
-            ensure!(index == self.entries.len(), "RAR 数据不完整");
+            // Preserve solid history and cancellation accounting in one session.
+            // For independent members let rars skip unselected compressed data.
+            let selected = self
+                .entries
+                .iter()
+                .enumerate()
+                .filter_map(|(i, e)| (subset && self.selected(&e.name)).then_some(i))
+                .collect::<std::collections::HashSet<_>>();
+            self.progress.set_total(
+                self.entries
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| !subset || selected.contains(i))
+                    .filter_map(|(_, e)| e.size)
+                    .sum(),
+            );
+            let mut seen = 0;
+            let mut open =
+                |index: usize, m: &rars::ExtractedEntryMeta| -> rars::Result<Box<dyn Write>> {
+                    self.progress.check()?;
+                    let name = std::str::from_utf8(m.name_bytes()).map_err(io::Error::other)?;
+                    let name = normalize(name).map_err(io::Error::other)?;
+                    if !self
+                        .entries
+                        .get(index)
+                        .is_some_and(|e| e.name == name && e.directory == m.is_directory)
+                    {
+                        return Err(io::Error::other("RAR 条目顺序或名称不一致").into());
+                    }
+                    seen += 1;
+                    let inner = self
+                        .writer(&name, m.is_directory, self.entries[index].size)
+                        .map_err(io::Error::other)?;
+                    Ok(Box::new(Metered {
+                        inner,
+                        progress: self.progress.clone(),
+                    }))
+                };
+            if subset {
+                use rars::extract_engine::{VolumeSet, walk_selected_volumes};
+                walk_selected_volumes(
+                    VolumeSet::Opened(&archives),
+                    options,
+                    &selected,
+                    &mut open,
+                    &mut |_, _| Err(io::Error::other("不支持 RAR 链接").into()),
+                )?;
+            } else {
+                let mut index = 0;
+                rars::extract_volumes_to_with_options(&archives, options, |m| {
+                    let result = open(index, m);
+                    index += 1;
+                    result
+                })?;
+            }
+            ensure!(
+                seen == if subset {
+                    selected.len()
+                } else {
+                    self.entries.len()
+                },
+                "RAR 数据不完整"
+            );
         }
         Ok(())
     }

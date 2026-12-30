@@ -1,9 +1,9 @@
 mod copies;
 mod output;
+mod parallel;
 use crate::{
     BLOCK, Entry, Progress,
     guard::{Catalog, normalize},
-    transfer,
 };
 use anyhow::{Context, Result, ensure};
 pub use copies::{ZipPlan, copy_zip};
@@ -12,7 +12,6 @@ use std::{
     io::{self, BufWriter, Read, Write},
     path::{Path, PathBuf},
 };
-use zip::{ZipWriter, write::SimpleFileOptions};
 
 fn checked_name(path: &Path) -> Result<&str> {
     let name = path
@@ -76,35 +75,6 @@ impl PackFormat {
         }
     }
 }
-// Estimate the quick ZIP size from directory metadata without opening each file.
-// Never traverse links or spend an unbounded time scanning a large directory tree.
-fn folder_bytes(dir: &Path, progress: &Progress, left: &mut usize, depth: usize) -> Option<u64> {
-    if depth >= 128 || progress.cancelled() {
-        return None;
-    }
-    let meta = fs::symlink_metadata(dir).ok()?;
-    if !meta.is_dir() || !ordinary(&meta) {
-        return None;
-    }
-    let mut total = 0u64;
-    for item in fs::read_dir(dir).ok()? {
-        *left = left.checked_sub(1)?;
-        if progress.cancelled() {
-            return None;
-        }
-        let item = item.ok()?;
-        let meta = item.metadata().ok()?;
-        if !ordinary(&meta) {
-            return None;
-        }
-        total = total.checked_add(if meta.is_dir() {
-            folder_bytes(&item.path(), progress, left, depth + 1)?
-        } else {
-            meta.len()
-        })?;
-    }
-    Some(total)
-}
 
 fn ordinary(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
@@ -131,10 +101,6 @@ pub fn zip_folder(folder: &Path, strict: bool, progress: &Progress) -> Result<Pa
         };
         let dest = folder.with_file_name(file);
         if !crate::archive::publish::occupied(&dest)? {
-            let mut left = crate::MAX_ENTRIES;
-            if let Some(total) = folder_bytes(folder, progress, &mut left, 0) {
-                progress.set_total(total);
-            }
             create_zip(&[folder.to_owned()], &dest, progress)?;
             return Ok(dest);
         }
@@ -215,87 +181,11 @@ pub fn create_with_options(
             progress,
         };
         match format {
-            PackFormat::Zip | PackFormat::ZipStandard | PackFormat::ZipStore => {
-                let mut out = ZipWriter::new(writer);
-                let mut buf = vec![0; BLOCK];
-                let options = zip::write::FileOptions::<()>::default();
-                let options = if format == PackFormat::ZipStore {
-                    options.compression_method(zip::CompressionMethod::Stored)
-                } else {
-                    options
-                        .compression_method(zip::CompressionMethod::Deflated)
-                        .compression_level(Some(if format == PackFormat::ZipStandard {
-                            6
-                        } else {
-                            3
-                        }))
-                };
-                let options = if let Some(password) = password {
-                    options.with_aes_encryption(zip::AesMode::Aes256, password)
-                } else {
-                    options
-                };
-                let mut has_file = false;
-                traversal.walk(inputs, &mut |entry, file| {
-                    if let Some(mut file) = file {
-                        has_file = true;
-                        out.start_file(
-                            &entry.name,
-                            options.large_file(entry.size.unwrap_or(0) >= 4_000_000_000),
-                        )?;
-                        transfer(&mut file, &mut out, entry.size, progress, &mut buf)?;
-                    } else {
-                        out.add_directory(
-                            format!("{}/", entry.name),
-                            SimpleFileOptions::default(),
-                        )?;
-                    }
-                    Ok(())
-                })?;
-                ensure!(
-                    password.is_none() || has_file,
-                    "仅含空目录，未找到可加密的文件"
-                );
-                out.finish()?.flush()?;
-            }
-            PackFormat::Seven => {
-                use sevenz_rust2::{ArchiveEntry, ArchiveWriter, encoder_options::Lzma2Options};
-                let mut out = ArchiveWriter::new(writer)?;
-                let cipher = password.map(|password| {
-                    sevenz_rust2::encoder_options::AesEncoderOptions::new(
-                        sevenz_rust2::Password::from(password),
-                    )
-                });
-                let mut methods = Vec::new();
-                if let Some(cipher) = cipher {
-                    methods.push(cipher.into());
-                }
-                methods.push(Lzma2Options::from_level(2).into());
-                out.set_content_methods(methods);
-                out.set_encrypt_header(password.is_some());
-                let mut has_file = false;
-                traversal.walk(inputs, &mut |entry, file| {
-                    has_file |= file.is_some();
-                    let info = if entry.directory {
-                        ArchiveEntry::new_directory(&entry.name)
-                    } else {
-                        ArchiveEntry::new_file(&entry.name)
-                    };
-                    let size = entry.size.unwrap_or_default();
-                    let reader = file.filter(|_| size > 0).map(|file| MeteredFile {
-                        file,
-                        progress,
-                        remaining: size,
-                    });
-                    let added = out.push_archive_entry(info, reader)?;
-                    ensure!(size == added.size, "写入过程中源文件大小变化");
-                    Ok(())
-                })?;
-                ensure!(
-                    has_file || password.is_none(),
-                    "仅含空目录，未找到可加密的文件"
-                );
-                out.finish()?.flush()?;
+            PackFormat::Zip
+            | PackFormat::ZipStandard
+            | PackFormat::ZipStore
+            | PackFormat::Seven => {
+                parallel::pack(traversal, inputs, writer, format, password)?;
             }
             PackFormat::Tar => traversal.tar(inputs, writer)?.flush()?,
             PackFormat::TarGz => {
@@ -336,7 +226,7 @@ struct Traversal<'a> {
     progress: &'a Progress,
 }
 
-type Append<'a> = dyn FnMut(Entry, Option<File>) -> Result<()> + 'a;
+type Visit<'a> = dyn FnMut(Entry, &Path) -> Result<()> + 'a;
 
 impl Traversal<'_> {
     fn tar<W: Write>(&mut self, inputs: &[PathBuf], writer: W) -> Result<W> {
@@ -375,31 +265,57 @@ impl Traversal<'_> {
         Ok(out.into_inner()?)
     }
 
-    fn walk(&mut self, inputs: &[PathBuf], append: &mut Append<'_>) -> Result<()> {
+    fn walk(
+        &mut self,
+        inputs: &[PathBuf],
+        append: &mut impl FnMut(Entry, Option<File>) -> Result<()>,
+    ) -> Result<()> {
+        self.enumerate(inputs, &mut |entry, path| {
+            let file = if entry.directory {
+                None
+            } else {
+                Some(File::open(path)?)
+            };
+            append(entry, file)
+        })
+    }
+
+    fn enumerate(&mut self, inputs: &[PathBuf], append: &mut Visit<'_>) -> Result<()> {
         for path in inputs {
-            self.add(path, checked_name(path)?.to_owned(), append)?;
+            self.add(
+                path,
+                checked_name(path)?.to_owned(),
+                fs::symlink_metadata(path)?,
+                append,
+            )?;
         }
         Ok(())
     }
 
-    fn add(&mut self, path: &Path, name: String, append: &mut Append<'_>) -> Result<()> {
+    fn add(
+        &mut self,
+        path: &Path,
+        name: String,
+        meta: fs::Metadata,
+        append: &mut Visit<'_>,
+    ) -> Result<()> {
         self.progress.check()?;
-        let meta = fs::symlink_metadata(path)?;
         ensure!(ordinary(&meta), "请移除链接、重解析点或特殊文件：{name}");
         let size = if meta.is_dir() { 0 } else { meta.len() };
         let entry = self
             .guard
             .add(&name, meta.is_dir(), Some(size), self.progress)?;
-        let file = if meta.is_dir() {
-            None
-        } else {
-            Some(File::open(path).with_context(|| format!("无法读取 {name}"))?)
-        };
-        append(entry, file).with_context(|| format!("压缩 {name} 失败"))?;
+        append(entry, path).with_context(|| format!("压缩 {name} 失败"))?;
         if meta.is_dir() {
             for child in fs::read_dir(path)? {
-                let file = child?.path();
-                self.add(&file, format!("{name}/{}", checked_name(&file)?), append)?;
+                let child = child?;
+                let file = child.path();
+                self.add(
+                    &file,
+                    format!("{name}/{}", checked_name(&file)?),
+                    child.metadata()?,
+                    append,
+                )?;
             }
         }
         Ok(())

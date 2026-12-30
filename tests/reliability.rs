@@ -65,7 +65,7 @@ fn many_writers_are_joined_even_when_the_last_member_is_invalid() {
 }
 
 #[test]
-fn small_zip_queue_preserves_download_zones_and_empty_files() {
+fn parallel_zip_preserves_download_zones_and_empty_files() {
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("many.zip");
     let mut zip = ZipWriter::new(fs::File::create(&path).unwrap());

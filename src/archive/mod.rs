@@ -15,9 +15,9 @@ mod images;
 mod names;
 mod packages;
 pub(crate) mod publish;
-mod small;
 mod streams;
 mod volumes;
+mod zip_read;
 pub(crate) mod zone;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -139,10 +139,10 @@ pub fn process_with(
             "请只预览一个文件"
         );
     }
-    let mut file = BufReader::with_capacity(BLOCK, volumes::Parts::open(input, progress)?);
+    let mut source = volumes::Parts::open(input, progress)?;
     let mut header = Vec::with_capacity(512);
-    file.by_ref().take(512).read_to_end(&mut header)?;
-    file.rewind()?;
+    source.by_ref().take(512).read_to_end(&mut header)?;
+    source.rewind()?;
     let magic = header.as_slice();
     let stage = match action {
         Action::Extract(parent) | Action::ExtractStrict(parent) | Action::Here(parent, _) => {
@@ -161,7 +161,7 @@ pub fn process_with(
             .context("无法查询目标磁盘空间")?,
         last_directory: PathBuf::new(),
         zone: if stage.is_some() {
-            file.get_ref().zone()?
+            source.zone()?
         } else {
             None
         },
@@ -178,49 +178,51 @@ pub fn process_with(
         || magic.starts_with(&[0; 64])
     {
         let mut volume = [0u8; 6];
-        file.seek(io::SeekFrom::Start(32768))?;
-        let found = file.read_exact(&mut volume).is_ok() && &volume[1..] == b"CD001";
-        file.rewind()?;
+        source.seek(io::SeekFrom::Start(32768))?;
+        let found = source.read_exact(&mut volume).is_ok() && &volume[1..] == b"CD001";
+        source.rewind()?;
         found
     } else {
         false
     };
+    let buffered = |source| BufReader::with_capacity(BLOCK, source);
     let format = if iso {
-        job.image(file, false).context("ISO 9660 读取失败")?;
+        job.image(buffered(source), false)
+            .context("ISO 9660 读取失败")?;
         "ISO"
     } else if atlas_wim::sniff(magic) {
-        job.image(file, true).context("WIM 读取失败")?;
+        job.image(buffered(source), true).context("WIM 读取失败")?;
         "WIM"
     } else if magic.starts_with(b"PK\x03\x04") || magic.starts_with(b"PK\x05\x06") {
-        job.zip(file)
+        job.zip(source)
             .context("ZIP 读取失败，请确认文件和分卷完整")?;
         "ZIP"
     } else if magic.starts_with(b"!<arch>\n") {
-        job.deb(file).context("DEB 读取失败")?;
+        job.deb(buffered(source)).context("DEB 读取失败")?;
         "DEB"
     } else if magic.starts_with(b"\xed\xab\xee\xdb") {
-        job.rpm(file).context("RPM 载荷读取失败")?;
+        job.rpm(buffered(source)).context("RPM 载荷读取失败")?;
         "RPM"
     } else if matches!(magic.get(..6), Some(b"070701" | b"070702")) {
-        job.cpio(file).context("CPIO 读取失败")?;
+        job.cpio(buffered(source)).context("CPIO 读取失败")?;
         "CPIO"
     } else if matches!(magic.get(2..5), Some(b"-lh" | b"-lz")) && magic.get(6) == Some(&b'-') {
-        job.lha(file).context("LHA / LZH 读取失败")?;
+        job.lha(buffered(source)).context("LHA / LZH 读取失败")?;
         "LZH"
     } else if magic.starts_with(b"MSCF") {
-        job.cab(magic, file)
+        job.cab(magic, buffered(source))
             .context("CAB 读取失败，请检查文件完整性与压缩方式")?;
         "CAB"
     } else if magic.starts_with(b"7z\xBC\xAF\x27\x1C") {
-        job.seven(file)
+        job.seven(BufReader::with_capacity(256 << 10, source))
             .context("7Z 读取失败，请确认密码正确、文件和分卷完整")?;
         "7Z"
     } else if magic.starts_with(b"Rar!\x1A\x07") {
-        job.rar(input, file)
+        job.rar(input, buffered(source))
             .context("RAR 读取失败，请确认密码正确、文件和分卷完整")?;
         "RAR"
     } else {
-        job.stream(input, magic, file)?
+        job.stream(input, magic, source)?
     };
     progress.check()?;
     if let Some(wanted) = options.selected {
@@ -313,13 +315,17 @@ impl Job<'_> {
         }
         let entry = self.catalog.add(name, directory, size, self.progress)?;
         if !self.list {
-            let mut output = self.writer(&entry.name, directory, size)?;
-            if !directory {
-                transfer(input, &mut output, size, self.progress, &mut self.buffer)
-                    .with_context(|| format!("读取或写入 {} 失败", entry.name))?;
-            }
+            self.extract_entry(&entry, input)?;
         }
         self.entries.push(entry);
+        Ok(())
+    }
+
+    fn extract_entry(&mut self, entry: &Entry, input: &mut dyn Read) -> Result<()> {
+        let mut output = self.writer(&entry.name, entry.directory, entry.size)?;
+        if !entry.directory {
+            extract_stream(input, &mut output, entry, self.progress, &mut self.buffer)?;
+        }
         Ok(())
     }
 
@@ -372,6 +378,18 @@ impl Job<'_> {
         }
         Ok(None)
     }
+}
+
+fn extract_stream(
+    input: &mut dyn Read,
+    output: &mut dyn Write,
+    entry: &Entry,
+    progress: &Progress,
+    buffer: &mut [u8],
+) -> Result<()> {
+    transfer(input, output, entry.size, progress, buffer)
+        .and_then(|_| Ok(output.flush()?))
+        .with_context(|| format!("读取或写入 {} 失败", entry.name))
 }
 
 fn create_staged(path: &Path, zone: Option<u8>) -> Result<File> {

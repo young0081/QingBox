@@ -101,7 +101,7 @@ pub fn copy_zip(source: &Path, target: &Path, plan: &ZipPlan, progress: &Progres
     let stamp = zone::read(source)?;
     let stage = Stage::new(&parent)?;
     let mut tmp = tempfile::NamedTempFile::new_in(stage.path())?;
-    let mut input = BufReader::with_capacity(BLOCK, File::open(source)?);
+    let input = File::open(source)?;
     let mut buffer = vec![0; BLOCK];
     let mut traversal = Traversal {
         guard: Catalog::default(),
@@ -110,6 +110,7 @@ pub fn copy_zip(source: &Path, target: &Path, plan: &ZipPlan, progress: &Progres
     let mut found = HashSet::new();
     let mut writer = ZipWriter::new(BufWriter::with_capacity(BLOCK, tmp.as_file_mut()));
     if plan.rebuild {
+        let mut input = BufReader::with_capacity(BLOCK, input);
         // Only contiguous, complete local records are accepted. Never search bytes for
         // signatures after an error and never publish a partially decoded file.
         loop {
@@ -141,7 +142,7 @@ pub fn copy_zip(source: &Path, target: &Path, plan: &ZipPlan, progress: &Progres
         }
         ensure!(progress.entries() > 0, "找不到完整的本地记录");
     } else {
-        let mut archive = zip::ZipArchive::new(input)?;
+        let mut archive = zip::ZipArchive::new(crate::zip_io::ZipReader::new(input))?;
         ensure!(
             !archive.has_duplicate_names() && archive.len() <= MAX_ENTRIES,
             "ZIP 目录重复或过大"
