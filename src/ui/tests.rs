@@ -609,6 +609,34 @@ fn quick_folder_zip_and_extract_run_once_without_a_second_click() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn default_formats_fit_small_window_and_return_to_unsaved_settings() {
+    let ctx = Context::default();
+    let mut app = Desktop::with_args(&ctx, std::iter::empty()).unwrap();
+    let settle = |app: &mut Desktop| {
+        for _ in 0..4 {
+            frame(&ctx, app, vec![], None);
+        }
+    };
+    settle(&mut app);
+    click(&ctx, &mut app, 32., 328.);
+    settle(&mut app);
+    click(&ctx, &mut app, 550., 130.);
+    click(&ctx, &mut app, 524., 315.);
+    settle(&mut app);
+    let bounds = ctx
+        .memory(|m| m.area_rect(eframe::egui::Id::new("default-apps")))
+        .unwrap();
+    assert!(bounds.top() >= window::CAPTION && bounds.bottom() <= 500.);
+    assert!(bounds.left() >= 0. && bounds.right() <= 680.);
+    click(&ctx, &mut app, 430., 438.);
+    settle(&mut app);
+    assert!(app.settings.is_some() && !app.prefs.tree);
+    click(&ctx, &mut app, 575., 440.);
+    assert!(app.settings.is_none() && app.prefs.tree);
+}
+
 #[test]
 fn settings_fit_small_window_and_only_save_on_apply() {
     let ctx = Context::default();

@@ -56,8 +56,8 @@ try {
     if ($LASTEXITCODE) {throw "MSIX packaging failed"}
     & "$PSScriptRoot\setup.ps1" -Publisher $Publisher -Thumbprint $Thumbprint
     if ($LASTEXITCODE) {throw "Standalone setup creation failed"}
-    if($Thumbprint) {python -X utf8 scripts/deliver.py --signed}
-    else {python -X utf8 scripts/deliver.py}
+    if($Thumbprint) {python -B -X utf8 scripts/deliver.py --signed}
+    else {python -B -X utf8 scripts/deliver.py}
     if ($LASTEXITCODE) {throw "Delivery verification failed"}
     Get-Content -LiteralPath dist/SHA256SUMS.txt
 } finally {

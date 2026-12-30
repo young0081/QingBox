@@ -1,12 +1,5 @@
 use super::*;
-
-fn version(text: &str) -> Result<[u32; 3]> {
-    text.split('.')
-        .map(str::parse)
-        .collect::<Result<Vec<_>, _>>()?
-        .try_into()
-        .map_err(|_| anyhow::anyhow!("无法识别已安装的版本号。"))
-}
+use semver::Version;
 
 // The first two builds stayed local. The third was briefly published as 1.1.2.
 // Match their original installer records, so a later 1.1.x build with the same
@@ -27,11 +20,13 @@ pub(super) const LEGACY_BUILDS: [(&str, &str); 3] = [
 ];
 
 fn can_update(key: &RegKey, previous: &str) -> Result<bool> {
-    let target = version(VERSION)?;
-    if version(previous)? < target {
+    let target = Version::parse(VERSION)?;
+    let installed = Version::parse(previous).context("无法识别已安装的版本号。")?;
+    if installed.cmp_precedence(&target).is_lt() {
         return Ok(true);
     }
-    if ([1, 0, 2]..[1, 1, 0]).contains(&target)
+    if (target.major, target.minor) == (1, 0)
+        && target.patch >= 2
         && let Some((_, expected)) = LEGACY_BUILDS.iter().find(|(v, _)| *v == previous)
     {
         return Ok(key.get_value::<String, _>(format!("Hash.{APP}"))? == *expected);

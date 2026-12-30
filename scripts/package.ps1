@@ -12,7 +12,7 @@ try {
     $version=(Get-Item dist/QingBox.exe).VersionInfo.ProductVersion
     $manifest=[xml](Get-Content -Raw -Encoding utf8 platform/shell/AppxManifest.xml)
     $manifest.Package.Identity.Publisher=$Publisher
-    $manifest.Package.Identity.Version="$version.0"
+    $manifest.Package.Identity.Version=(Get-Item dist/QingBox.exe).VersionInfo.FileVersion
     $supported=$manifest.SelectSingleNode("//*[local-name()='SupportedFileTypes']")
     $supported.RemoveAll()
     $extensions=[regex]::Match((Get-Content -Raw platform/shell/src/lib.rs),'(?s)const EXTENSIONS: .*?= &\[(.+?)\];').Groups[1].Value

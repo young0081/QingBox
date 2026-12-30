@@ -10,6 +10,7 @@ use winreg::{
 };
 
 use qingbox_shell::Intent;
+pub mod default_apps;
 pub mod modern;
 
 pub fn has_menu_component(exe: &Path) -> bool {
@@ -124,7 +125,7 @@ fn menu(exe: &Path) -> Vec<Registration> {
     keys
 }
 
-const PROGID: &str = "QingBox.Archive";
+use qingbox_shell::defaults::PROGID;
 const APP: &str = "QingBox";
 const CAPABILITIES: &str = r"Software\Classes\QingBox.Archive\Capabilities";
 fn open_with(exe: &Path) -> Vec<Registration> {
@@ -166,7 +167,7 @@ fn open_with(exe: &Path) -> Vec<Registration> {
             Registration::new(
                 "Application",
                 vec![
-                    ("ApplicationName", "轻匣 QingBox".into()),
+                    ("ApplicationName", qingbox_shell::defaults::APP_NAME.into()),
                     ("ApplicationIcon", quoted(exe, ",0")),
                 ],
                 vec![],
@@ -460,24 +461,30 @@ pub fn run(action: Action, feature: Feature) -> Result<Status> {
     Ok(status)
 }
 
-/// Register the current executable as a candidate. Windows owns the actual choice.
-pub fn choose_defaults() -> Result<()> {
-    let uri = if qingbox_shell::is_packaged() {
-        qingbox_shell::application_id().map(|id| {
-            format!(
-                "ms-settings:defaultapps?registeredAUMID={}",
-                id.replace('!', "%21")
-            )
-        })
-    } else {
-        run(Action::Enable, Feature::OpenWith)?;
-        Some(format!("ms-settings:defaultapps?registeredAppUser={APP}"))
-    };
-    ensure!(
-        qingbox_windows::default_apps(uri.as_deref()),
-        "无法启动 Windows 设置。请打开「设置 → 应用 → 默认应用」，搜索 QingBox。"
-    );
-    Ok(())
+/// A portable copy must not redirect working associations away from the installed app.
+fn ensure_candidate(software: &RegKey, exe: &Path) -> Result<bool> {
+    match apply_feature(software, exe, Action::Inspect, Feature::OpenWith)? {
+        Status::Enabled => return Ok(false),
+        Status::Disabled => (),
+        Status::Outdated => {
+            if let Some(key) =
+                optional(software.open_subkey(r"Classes\QingBox.Archive\shell\open\command"))?
+                && let Some(command) = optional(key.get_value::<String, _>(""))?
+                && let Some(other) = command
+                    .strip_prefix('"')
+                    .and_then(|s| s.strip_suffix(r#"" --open "%1""#))
+                    .map(Path::new)
+                && other.is_absolute()
+                && other.is_file()
+                && apply_feature(software, other, Action::Inspect, Feature::OpenWith)?
+                    == Status::Enabled
+            {
+                return Ok(false);
+            }
+        }
+    }
+    apply_feature(software, exe, Action::Enable, Feature::OpenWith)?;
+    Ok(true)
 }
 
 #[cfg(test)]

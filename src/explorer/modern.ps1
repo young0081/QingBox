@@ -40,9 +40,12 @@ try {
     $item=Find-QingBoxMenu
     $outdated=$false
     $renumber=$false
+    if ($op -ne 'Remove') {
+        $info=(Get-Item -LiteralPath (Join-Path $dir 'QingBox.exe')).VersionInfo
+        $appVersion=$info.ProductVersion
+        $target=[version]$info.FileVersion
+    }
     if ($item -and $op -ne 'Remove') {
-        $appVersion=(Get-Item -LiteralPath (Join-Path $dir 'QingBox.exe')).VersionInfo.ProductVersion
-        $target=[version]"$appVersion.0"
         # Only migrate the three original package versions bound to this installation.
         $renumber=$target.Major -eq 1 -and $target.Minor -eq 0 -and $target.Build -ge 2 -and
             $item.Version.ToString() -in @('1.1.0.0','1.1.1.0','1.1.2.0')
@@ -86,7 +89,7 @@ try {
         }
         $item=Find-QingBoxMenu
         if (!$item -or !$script:hasGroup) {throw '未能确认新版一级菜单注册，请检查系统授权。'}
-        $outdated=[version]$item.Version -ne [version]"$((Get-Item -LiteralPath (Join-Path $dir 'QingBox.exe')).VersionInfo.ProductVersion).0"
+        $outdated=[version]$item.Version -ne $target
     }
     if (!$item) { 'disabled' }
     elseif ($outdated) { 'outdated' }

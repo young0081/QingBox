@@ -1,6 +1,8 @@
 mod art;
 mod batch;
 mod batch_view;
+#[cfg(windows)]
+mod defaults;
 mod inspect;
 mod listing;
 #[cfg(windows)]

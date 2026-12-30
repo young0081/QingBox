@@ -8,6 +8,7 @@ import tempfile
 import tomllib
 import xml.etree.ElementTree as XML
 from zipfile import ZipFile, ZIP_DEFLATED
+from windows_version import package_version
 
 root = Path(__file__).resolve().parents[1]
 dist = root / "dist"
@@ -40,7 +41,7 @@ with ZipFile(msix) as package:
     assert package.read("qingbox_shell.dll") == (root / "target/shipping/qingbox_shell.dll").read_bytes()
     assert package.read("Notices/THIRD-PARTY-NOTICES.txt") == notes.read_bytes()
     manifest = XML.fromstring(package.read("AppxManifest.xml"))
-    assert manifest.find("{*}Identity").attrib["Version"] == ver + ".0"
+    assert manifest.find("{*}Identity").attrib["Version"] == package_version(ver)
     group = "6671e3a8-0ad9-48bc-a320-95411b4ab025"
     classes = {c.get("Id") for c in manifest.findall(".//{*}Class") if c.get("Path") == "qingbox_shell.dll"}
     assert len(classes) == 6 and group in classes

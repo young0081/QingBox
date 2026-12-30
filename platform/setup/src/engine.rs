@@ -7,8 +7,11 @@ use sha2::{Digest, Sha256};
 use std::{
     ffi::OsString,
     fs::{self, File},
-    io::{self, Cursor, Read},
-    os::windows::{fs::MetadataExt, process::CommandExt},
+    io::{self, Cursor, Read, Seek},
+    os::windows::{
+        fs::{MetadataExt, OpenOptionsExt},
+        process::CommandExt,
+    },
     path::{Path, PathBuf},
     process::Command,
 };
@@ -87,9 +90,19 @@ pub fn default_dir() -> Result<PathBuf> {
     Ok(shortcuts::local_data()?.join("Programs").join("QingBox"))
 }
 
+pub fn user_fallback(dir: &Path) -> Result<PathBuf> {
+    let default = default_dir()?;
+    if default.as_os_str().eq_ignore_ascii_case(dir.as_os_str()) {
+        Ok(shortcuts::local_data()?.join("Apps").join("QingBox"))
+    } else {
+        Ok(default)
+    }
+}
+
 #[derive(Clone)]
 pub struct Options {
     pub dir: PathBuf,
+    pub fallback: Option<PathBuf>,
     pub desktop: bool,
     pub classic: bool,
     pub modern: bool,
@@ -102,7 +115,9 @@ fn digest(bytes: &[u8]) -> String {
         .collect()
 }
 fn file_hash(path: &Path) -> Result<String> {
-    let mut f = File::open(path)?;
+    hash_reader(&mut File::open(path)?)
+}
+fn hash_reader(f: &mut File) -> Result<String> {
     ensure!(f.metadata()?.len() <= 64 << 20, "文件已超出安装清单大小。");
     let mut h = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
@@ -153,20 +168,111 @@ fn unpack(bytes: &[u8], sha: &str, stage: &Path) -> Result<Vec<String>> {
     );
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes))?;
     ensure!(archive.len() == FILES.len(), "安装文件清单不匹配。");
-    let mut hashes = Vec::new();
-    for name in FILES {
-        let mut src = archive.by_name(name)?;
-        ensure!(src.is_file() && src.size() <= 64 << 20, "无效安装文件。");
-        let path = stage.join(name);
-        fs::create_dir_all(path.parent().context("缺少目标目录")?)?;
-        let mut out = File::create_new(&path)?;
-        let len = io::copy(&mut src, &mut out)?;
-        ensure!(len == src.size(), "安装文件大小有误。");
-        out.sync_all()?;
-        drop(out);
-        hashes.push(file_hash(&path)?);
+    let mut hashes = Vec::with_capacity(FILES.len());
+    let mut folders = Vec::new();
+    let result = (|| -> Result<()> {
+        // The caller has reserved an empty root. Never adopt an existing subdirectory.
+        for sub in SUBDIRS.iter().rev().filter(|s| !s.is_empty()) {
+            let path = stage.join(sub);
+            fs::create_dir(&path).with_context(|| format!("无法创建文件夹 {}", path.display()))?;
+            folders.push(path);
+        }
+        for name in FILES {
+            let mut src = archive.by_name(name)?;
+            ensure!(src.is_file() && src.size() <= 64 << 20, "无效安装文件。");
+            let path = stage.join(name);
+            let mut out = File::options()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .share_mode(0)
+                .open(&path)
+                .with_context(|| format!("无法新建安装文件 {}", path.display()))?;
+            let written = (|| -> Result<String> {
+                let len = io::copy(&mut src, &mut out)?;
+                ensure!(len == src.size(), "安装文件大小有误。");
+                out.sync_all()?;
+                out.rewind()?;
+                hash_reader(&mut out)
+            })();
+            drop(out);
+            match written {
+                Ok(hash) => hashes.push(hash),
+                Err(err) => {
+                    let _ = fs::remove_file(&path);
+                    return Err(err.context(format!("无法完成写入或校验 {}", path.display())));
+                }
+            }
+        }
+        Ok(())
+    })();
+    if let Err(err) = result {
+        remove_written(stage, &hashes);
+        for folder in folders.into_iter().rev() {
+            let _ = fs::remove_dir(folder);
+        }
+        return Err(err);
     }
     Ok(hashes)
+}
+
+fn remove_written(dir: &Path, hashes: &[String]) {
+    for (name, hash) in FILES.iter().zip(hashes) {
+        let path = dir.join(name);
+        if matches_hash(&path, hash) {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// A reader holding even one child file can block a directory rename on Windows
+/// with ERROR_ACCESS_DENIED. Retry short locks, then use the already checked payload
+/// to populate a newly reserved directory without relying on any locked source file.
+fn publish_install(
+    stage: &Path,
+    dir: &Path,
+    bytes: &[u8],
+    sha: &str,
+    hashes: &[String],
+    progress: Progress<'_>,
+) -> Result<bool> {
+    for delay in [0, 90, 210, 400] {
+        if delay > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
+        match qingbox_windows::publish(stage, dir) {
+            Ok(()) => return Ok(true),
+            Err(err) => {
+                ensure!(
+                    !dir.try_exists()?,
+                    "安装目录已出现，已保留原有文件。请另选父目录。"
+                );
+                if !matches!(err.raw_os_error(), Some(5 | 32 | 33)) {
+                    return Err(err)
+                        .with_context(|| format!("无法将安装目录移到 {}", dir.display()));
+                }
+            }
+        }
+    }
+    progress(0.52, "安装目录暂时被占用，正在逐个写入文件");
+    fs::create_dir(dir).with_context(|| {
+        format!(
+            "无法新建安装目录 {}。请返回并选择当前用户可写的本地文件夹。",
+            dir.display()
+        )
+    })?;
+    match unpack(bytes, sha, dir) {
+        Ok(actual) if actual == hashes => Ok(false),
+        Ok(actual) => {
+            remove_written(dir, &actual);
+            remove_empty(dir);
+            bail!("安装文件校验不一致，已停止安装。");
+        }
+        Err(err) => {
+            let _ = fs::remove_dir(dir);
+            Err(err.context("逐文件安装失败。请检查提示中的文件是否被占用或禁止写入。"))
+        }
+    }
 }
 
 fn shortcut(dir: &Path, link: &Path) -> Result<String> {
@@ -248,6 +354,7 @@ fn matches_hash(path: &Path, hash: &str) -> bool {
 }
 pub struct Summary {
     pub notes: Vec<String>,
+    pub relocated: Option<PathBuf>,
     pub modern: bool,
     pub classic: bool,
 }
@@ -255,6 +362,7 @@ impl Summary {
     fn empty() -> Self {
         Self {
             notes: vec![],
+            relocated: None,
             modern: false,
             classic: false,
         }
@@ -269,28 +377,107 @@ pub fn install(
     sha: &str,
     progress: Progress<'_>,
 ) -> Result<Summary> {
-    let dir = &opt.dir;
-    verify_path(dir)?;
+    verify_path(&opt.dir)?;
     ensure!(
         scope.installed()?.is_none(),
         "轻匣已安装，请通过原卸载程序移除后再安装。"
     );
+    let (dir, (hashes, mut summary)) = install_location(opt, |dir| {
+        if dir != opt.dir {
+            progress(0.08, "原位置无法写入，正在切换到当前用户目录");
+        }
+        place_files(dir, payload, sha, progress)
+    })?;
+    if dir != opt.dir {
+        summary.relocated = Some(dir.to_owned());
+        summary
+            .notes
+            .insert(0, format!("原位置无法写入，已安装到 {}", dir.display()));
+    }
+    finish_install(scope, opt, dir, hashes, summary, progress)
+}
+
+// Only staging and publication can change location. Never retry a registration
+// failure, an integrity error, an existing directory or an in-place update elsewhere.
+fn install_location<T>(
+    opt: &Options,
+    mut place: impl FnMut(&Path) -> Result<T>,
+) -> Result<(&Path, T)> {
+    let dir = opt.dir.as_path();
+    let first = match place(dir) {
+        Ok(files) => return Ok((dir, files)),
+        Err(err) => err,
+    };
+    let Some(other) = opt.fallback.as_deref() else {
+        return Err(first);
+    };
+    let denied = first.downcast_ref::<io::Error>().is_some_and(|err| {
+        err.kind() == io::ErrorKind::PermissionDenied || matches!(err.raw_os_error(), Some(32 | 33))
+    });
+    if !denied
+        || dir.as_os_str().eq_ignore_ascii_case(other.as_os_str())
+        || dir.try_exists().is_ok_and(|exists| exists)
+    {
+        return Err(first);
+    }
+    verify_path(other)?;
+    let files = place(other).with_context(|| {
+        format!(
+            "原位置无法写入，备用位置 {} 也未能完成安装。\n{first:#}",
+            other.display()
+        )
+    })?;
+    Ok((other, files))
+}
+
+fn place_files(
+    dir: &Path,
+    payload: &[u8],
+    sha: &str,
+    progress: Progress<'_>,
+) -> Result<(Vec<String>, Summary)> {
     ensure!(
         !dir.try_exists()?,
         "目标目录已存在。请另选父目录，保留现有文件。"
     );
     let parent = dir.parent().context("请重新选择安装位置")?;
-    fs::create_dir_all(parent)?;
+    fs::create_dir_all(parent).with_context(|| format!("无法创建安装位置 {}", parent.display()))?;
     progress(0.1, "正在校验安装文件");
     let stage = tempfile::Builder::new()
         .prefix(".QingBox-")
-        .tempdir_in(parent)?;
+        .tempdir_in(parent)
+        .with_context(|| {
+            format!(
+                "无法在 {} 创建临时目录，请另选可写的本地文件夹。",
+                parent.display()
+            )
+        })?;
     let hashes = unpack(payload, sha, stage.path())?;
     progress(0.45, "正在写入程序和使用说明");
-    // Windows never replaces an existing directory with this rename.
-    fs::rename(stage.path(), dir).context("无法写入此位置，请选择其他目录")?;
-    let _ = stage.keep();
     let mut summary = Summary::empty();
+    if publish_install(stage.path(), dir, payload, sha, &hashes, progress)? {
+        let _ = stage.keep();
+    } else {
+        progress(0.60, "正在清理临时安装文件");
+        let temporary = stage.path().to_owned();
+        if stage.close().is_err() {
+            summary.notes.push(format!(
+                "临时安装文件仍被占用，可稍后清理 {}。",
+                temporary.display()
+            ));
+        }
+    }
+    Ok((hashes, summary))
+}
+
+fn finish_install(
+    scope: &Scope,
+    opt: &Options,
+    dir: &Path,
+    hashes: Vec<String>,
+    mut summary: Summary,
+    progress: Progress<'_>,
+) -> Result<Summary> {
     let mut links = Vec::new();
     for (path, name) in scope.links() {
         if name == "DesktopLink" && !opt.desktop {
@@ -314,12 +501,7 @@ pub fn install(
                 let _ = fs::remove_file(path);
             }
         }
-        for (name, hash) in FILES.iter().zip(hashes) {
-            let p = dir.join(name);
-            if matches_hash(&p, &hash) {
-                let _ = fs::remove_file(p);
-            }
-        }
+        remove_written(dir, &hashes);
         remove_empty(dir);
         return Err(e.context("Windows 应用列表注册失败，已尝试撤回安装"));
     }

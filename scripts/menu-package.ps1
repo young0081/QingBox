@@ -7,7 +7,7 @@ try {
     $sdk=(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots').KitsRoot10
     $tool=Get-ChildItem -Path "$sdk\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1
     if (!$tool) { throw 'Windows SDK MakeAppx required.' }
-    $version=(Get-Item -LiteralPath target/release/qingbox.exe).VersionInfo.ProductVersion
+    $version=(Get-Item -LiteralPath target/release/qingbox.exe).VersionInfo.FileVersion
     $stage=Join-Path $root ('target\identity-'+[guid]::NewGuid().ToString('N'))
     $assets=New-Item -ItemType Directory -Path (Join-Path $stage Assets)
     $doc=[xml](Get-Content -Raw -Encoding utf8 platform/shell/AppxManifest.xml)
@@ -17,7 +17,7 @@ try {
     $doc.Package.Identity.Name='QingBox.Explorer'
     if (!$Thumbprint) { $Publisher+=', OID.2.25.311729368913984317654407730594956997722=1' }
     $doc.Package.Identity.Publisher=$Publisher
-    $doc.Package.Identity.Version="$version.0"
+    $doc.Package.Identity.Version=$version
     $external=$doc.CreateElement('uap10','AllowExternalContent',$ns)
     $external.InnerText='true'
     $null=$doc.Package.Properties.AppendChild($external)

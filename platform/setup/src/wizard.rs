@@ -87,8 +87,10 @@ fn open(payload: Option<&'static [u8]>) -> Result<()> {
                 progress: (0., "正在准备"),
                 rx: None,
                 win11: modern,
+                allow_fallback: true,
                 options: Options {
                     dir,
+                    fallback: None,
                     modern,
                     classic: true,
                     desktop: false,
@@ -115,6 +117,7 @@ struct Wizard {
     previous: Option<String>,
     images: Images,
     options: Options,
+    allow_fallback: bool,
     win11: bool,
     page: Page,
     rx: Option<Receiver<Message>>,
@@ -124,7 +127,10 @@ impl Wizard {
     fn start(&mut self, ctx: &Context) {
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
-        let options = self.options.clone();
+        let mut options = self.options.clone();
+        if self.allow_fallback && self.payload.is_some() && self.previous.is_none() {
+            options.fallback = engine::user_fallback(&options.dir).ok();
+        }
         let payload = self.payload;
         let previous = self.previous.clone();
         self.page = Page::Running;
@@ -171,7 +177,12 @@ impl Wizard {
                 Ok(Message::Progress(v, s)) => self.progress = (v, s),
                 Ok(Message::Finished(result)) => {
                     self.page = match result {
-                        Ok(s) => Page::Done(s),
+                        Ok(s) => {
+                            if let Some(dir) = &s.relocated {
+                                self.options.dir = dir.clone();
+                            }
+                            Page::Done(s)
+                        }
                         Err(e) => Page::Error(format!("{e:#}")),
                     };
                     self.rx = None;
@@ -533,7 +544,16 @@ impl Wizard {
                 );
                 return;
             }
-            Page::Ready if installing => ("不改变默认打开方式", "取消", "立即安装"),
+            Page::Ready if installing => {
+                ui.put(
+                    xy(LEFT, 369., 272., 36.),
+                    egui::Checkbox::new(
+                        &mut self.allow_fallback,
+                        RichText::new("位置不可写时改用当前用户目录").font(font(13.)),
+                    ),
+                );
+                ("", "取消", "立即安装")
+            }
             Page::Ready => ("仅卸载当前用户的轻匣", "取消", "确认卸载"),
             Page::Present if self.previous.is_some() => {
                 ("保留现有默认打开方式", "取消", "立即更新")

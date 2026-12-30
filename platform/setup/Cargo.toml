@@ -15,6 +15,7 @@ qingbox-shell = { path = "../shell" }
 rfd = { version = "0.18", default-features = false }
 tempfile = "3"
 sha2 = "0.11"
+semver = "1"
 winreg = { version = "0.56", features = ["transactions"] }
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 

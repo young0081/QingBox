@@ -1,5 +1,8 @@
 use sha2::{Digest, Sha256};
 use std::{env, fs, path::PathBuf};
+#[path = "../windows/version.rs"]
+mod version;
+
 fn main() -> std::io::Result<()> {
     println!("cargo:rerun-if-changed=../../assets/qingbox.ico");
     println!("cargo:rerun-if-env-changed=QINGBOX_PAYLOAD");
@@ -18,7 +21,7 @@ fn main() -> std::io::Result<()> {
             .collect::<String>()
     );
     fs::write(out, bytes)?;
-    winresource::WindowsResource::new()
+    version::resource()
         .set_icon("../../assets/qingbox.ico")
         .set("ProductName", "轻匣 QingBox")
         .set("FileDescription", "轻匣 · 安装与卸载")

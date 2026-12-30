@@ -21,8 +21,10 @@ pub fn default_apps(page: Option<&str>) -> bool {
         };
         result as isize > 32
     };
-    page.is_some_and(|uri| uri.starts_with("ms-settings:defaultapps?") && open(uri))
-        || open("ms-settings:defaultapps")
+    match page {
+        Some(uri) => uri.starts_with("ms-settings:defaultapps?") && open(uri),
+        None => open("ms-settings:defaultapps"),
+    }
 }
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};

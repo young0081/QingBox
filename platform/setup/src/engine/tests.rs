@@ -39,6 +39,7 @@ impl Fixture {
             _tmp: tmp,
             options: Options {
                 dir,
+                fallback: None,
                 modern: false,
                 classic: true,
                 desktop: true,
@@ -92,6 +93,84 @@ impl Fixture {
             progress,
         )
     }
+}
+
+#[test]
+#[ignore = "requires QINGBOX_PREVIOUS_PAYLOAD, QINGBOX_PREVIOUS_VERSION and the built setup payload"]
+fn upgrade_packaged_files_in_isolation() -> Result<()> {
+    let f = Fixture::new()?;
+    let previous = std::env::var("QINGBOX_PREVIOUS_VERSION")?;
+    let original = fs::read(std::env::var("QINGBOX_PREVIOUS_PAYLOAD")?)?;
+    let current = fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../target/setup-payload.zip"
+    ))?;
+    let dir = &f.options.dir;
+    install(
+        &f.scope,
+        &f.options,
+        &original,
+        &digest(&original),
+        &|_, _| {},
+    )?;
+    f.set_version(&previous)?;
+    let keep = dir.join("保留.zip");
+    fs::write(&keep, b"keep")?;
+    let summary = update(
+        &f.scope,
+        dir,
+        &previous,
+        &current,
+        &digest(&current),
+        &|_, _| {},
+    )?;
+    assert!(summary.classic && summary.notes.is_empty());
+    assert_eq!(f.scope.update_from()?, None);
+    let key = f.scope.owned()?.unwrap();
+    assert_eq!(key.get_value::<String, _>("DisplayVersion")?, VERSION);
+    let mut archive = zip::ZipArchive::new(Cursor::new(current))?;
+    for name in FILES {
+        let mut expected = Vec::new();
+        archive.by_name(name)?.read_to_end(&mut expected)?;
+        assert_eq!(file_hash(&dir.join(name))?, digest(&expected), "{name}");
+        assert_eq!(
+            key.get_value::<String, _>(format!("Hash.{name}"))?,
+            digest(&expected),
+            "{name}"
+        );
+    }
+    drop(key);
+    assert!(f.remove()?.notes.is_empty());
+    assert_eq!(fs::read(keep)?, b"keep");
+    assert_eq!(fs::read_dir(dir)?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn update_from_public_release_to_preview() -> Result<()> {
+    let f = Fixture::new()?;
+    f.add()?;
+    let previous = "1.0.2";
+    f.set_version(previous)?;
+    assert_eq!(f.scope.update_from()?.as_deref(), Some(previous));
+    let bytes = make_payload(b"updated-")?;
+    update(
+        &f.scope,
+        &f.options.dir,
+        previous,
+        &bytes,
+        &digest(&bytes),
+        &|_, _| {},
+    )?;
+    assert_eq!(f.scope.update_from()?, None);
+    assert_eq!(fs::read(f.options.dir.join(APP))?, b"updated-QingBox.exe");
+    f.set_version(&format!("{VERSION}+local"))?;
+    assert_eq!(f.scope.update_from()?, None);
+    if !env!("CARGO_PKG_VERSION_PRE").is_empty() {
+        f.set_version(VERSION.split_once('-').unwrap().0)?;
+        assert_eq!(f.scope.update_from()?, None);
+    }
+    Ok(())
 }
 
 #[test]
@@ -288,6 +367,173 @@ fn keep_unrelated_documents_changed_files_and_shortcuts() -> Result<()> {
         b"another shortcut"
     );
     assert!(!dir.join(APP).exists());
+    Ok(())
+}
+
+#[test]
+fn unavailable_install_location_uses_the_user_directory_once() -> Result<()> {
+    let mut f = Fixture::new()?;
+    let backup = f._tmp.path().join("Apps").join("QingBox");
+    f.options.fallback = Some(backup.clone());
+    let payload = payload()?;
+    let mut attempts = Vec::new();
+    let (dir, (hashes, summary)) = install_location(&f.options, |dir| {
+        attempts.push(dir.to_owned());
+        if dir == f.options.dir {
+            return Err(io::Error::from_raw_os_error(5)).context("测试目录禁止写入");
+        }
+        place_files(dir, &payload, &digest(&payload), &|_, _| {})
+    })?;
+    assert_eq!(dir, backup);
+    assert_eq!(attempts, [f.options.dir.clone(), backup.clone()]);
+    finish_install(&f.scope, &f.options, dir, hashes, summary, &|_, _| {})?;
+    assert_eq!(f.scope.installed()?.as_deref(), Some(dir));
+    assert!(!f.options.dir.exists());
+    uninstall(&f.scope, dir, &|_, _| {})?;
+    assert!(!backup.exists());
+    Ok(())
+}
+
+#[test]
+fn fallback_respects_opt_out_existing_locations_and_integrity_failures() -> Result<()> {
+    let mut f = Fixture::new()?;
+    let mut attempts = 0;
+    let denied = || io::Error::from_raw_os_error(5);
+    assert!(
+        install_location::<()>(&f.options, |_| {
+            attempts += 1;
+            Err(denied().into())
+        })
+        .is_err()
+    );
+    assert_eq!(attempts, 1);
+    let other = f._tmp.path().join("Programs").join("QingBox");
+    f.options.fallback = Some(other.clone());
+    let bytes = payload()?;
+    assert!(install(&f.scope, &f.options, &bytes, "bad", &|_, _| {}).is_err());
+    assert!(!other.exists());
+    fs::create_dir(&other)?;
+    fs::write(other.join(APP), b"original")?;
+    let result = install_location(&f.options, |dir| {
+        if dir == f.options.dir {
+            return Err(denied().into());
+        }
+        place_files(dir, &bytes, &digest(&bytes), &|_, _| {})
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read(other.join(APP))?, b"original");
+    assert!(f.scope.installed()?.is_none());
+    Ok(())
+}
+
+#[test]
+fn locked_child_blocks_the_old_rename_but_not_the_install() -> Result<()> {
+    use std::cell::{Cell, RefCell};
+    let f = Fixture::new()?;
+    let dir = &f.options.dir;
+    // With QINGBOX_PAYLOAD this also exercises the exact files embedded in Setup.
+    let embedded = include_bytes!(concat!(env!("OUT_DIR"), "/payload.zip")).as_slice();
+    let payload = if embedded.is_empty() {
+        payload()?
+    } else {
+        assert_eq!(digest(embedded), env!("QINGBOX_PAYLOAD_SHA256"));
+        embedded.to_vec()
+    };
+    let lock = RefCell::new(None);
+    let fallback = Cell::new(false);
+    let result = install(
+        &f.scope,
+        &f.options,
+        &payload,
+        &digest(&payload),
+        &|amount, _| {
+            if amount == 0.45 {
+                let stage = fs::read_dir(dir.parent().unwrap())
+                    .unwrap()
+                    .map(|e| e.unwrap().path())
+                    .find(|p| {
+                        p.file_name()
+                            .unwrap()
+                            .to_string_lossy()
+                            .starts_with(".QingBox-")
+                    })
+                    .unwrap();
+                let handle = File::options()
+                    .read(true)
+                    .share_mode(0)
+                    .open(stage.join(APP))
+                    .unwrap();
+                let blocked = fs::rename(&stage, dir).unwrap_err();
+                eprintln!(
+                    "Old directory rename failed: {blocked}. Payload: {} bytes.",
+                    payload.len()
+                );
+                assert!(
+                    matches!(blocked.raw_os_error(), Some(5 | 32 | 33)),
+                    "{blocked:?}"
+                );
+                lock.replace(Some(handle));
+            } else if amount == 0.52 {
+                fallback.set(true);
+            } else if amount == 0.60 {
+                assert!(dir.join(APP).is_file());
+                lock.take();
+            }
+        },
+    )?;
+    assert!(fallback.get() && result.notes.is_empty());
+    let key = f.scope.owned()?.unwrap();
+    let mut original = zip::ZipArchive::new(Cursor::new(&payload))?;
+    for file in FILES {
+        let hash = key.get_value::<String, _>(format!("Hash.{file}"))?;
+        let mut contents = Vec::new();
+        original.by_name(file)?.read_to_end(&mut contents)?;
+        assert_eq!(hash, digest(&contents));
+        assert!(matches_hash(&dir.join(file), &hash));
+    }
+    drop(key);
+    f.remove()?;
+    assert!(!dir.exists());
+    Ok(())
+}
+
+#[test]
+fn target_created_mid_install_stays_untouched() -> Result<()> {
+    let f = Fixture::new()?;
+    let dir = &f.options.dir;
+    let bytes = payload()?;
+    let err = install(
+        &f.scope,
+        &f.options,
+        &bytes,
+        &digest(&bytes),
+        &|amount, _| {
+            if amount == 0.45 {
+                fs::create_dir(dir).unwrap();
+                fs::write(dir.join(APP), b"foreign").unwrap();
+            }
+        },
+    )
+    .err()
+    .unwrap();
+    assert!(err.to_string().contains("保留原有文件"));
+    assert_eq!(fs::read(dir.join(APP))?, b"foreign");
+    assert_eq!(fs::read_dir(dir)?.count(), 1);
+    assert!(f.scope.installed()?.is_none());
+    Ok(())
+}
+
+#[test]
+fn failed_file_install_removes_only_its_own_writes() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path();
+    let data = payload()?;
+    let foreign = path.join(UNINSTALL);
+    // Identical bytes do not confer ownership of a file that was already present.
+    fs::write(&foreign, UNINSTALL.as_bytes())?;
+    assert!(unpack(&data, &digest(&data), path).is_err());
+    assert_eq!(fs::read(&foreign)?, UNINSTALL.as_bytes());
+    assert_eq!(fs::read_dir(path)?.count(), 1);
     Ok(())
 }
 

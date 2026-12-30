@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/young0081/QingBox/releases/tag/v1.0.2">下载 v1.0.2</a> ·
+  <a href="https://github.com/young0081/QingBox/releases/tag/v1.0.3">下载 v1.0.3</a> ·
   <a href="https://github.com/young0081/QingBox/releases">历史版本</a> ·
   <a href="CHANGELOG.md">版本记录</a> ·
   <a href="docs/使用说明.txt">使用说明</a> ·
@@ -25,10 +25,10 @@
 
 | 下载 | 适合谁 | 使用方法 |
 | --- | --- | --- |
-| [安装版 · QingBox-Setup.exe](https://github.com/young0081/QingBox/releases/download/v1.0.2/QingBox-Setup.exe) | 希望从 Windows 11 一级右键菜单操作文件 | 运行安装器，选择安装位置和菜单选项。可从 Windows「已安装的应用」卸载 |
-| [便携版 · ZIP](https://github.com/young0081/QingBox/releases/download/v1.0.2/QingBox-1.0.2-x64-portable.zip) | 想直接试用或在脚本中调用 | 解压到固定目录，运行 `QingBox.exe`。同目录的 `qingbox-cli.exe` 用于命令行 |
+| [安装版 · QingBox-Setup.exe](https://github.com/young0081/QingBox/releases/download/v1.0.3/QingBox-Setup.exe) | 希望从 Windows 11 一级右键菜单操作文件 | 运行安装器，选择安装位置和菜单选项。可从 Windows「已安装的应用」卸载 |
+| [便携版 · ZIP](https://github.com/young0081/QingBox/releases/download/v1.0.3/QingBox-1.0.3-x64-portable.zip) | 想直接试用或在脚本中调用 | 解压到固定目录，运行 `QingBox.exe`。同目录的 `qingbox-cli.exe` 用于命令行 |
 
-**v1.0.2 未做 Windows 代码签名。** 请从本仓库的 [Releases](https://github.com/young0081/QingBox/releases) 下载。可在下载目录用 PowerShell 核对 [SHA-256 清单](https://github.com/young0081/QingBox/releases/download/v1.0.2/SHA256SUMS.txt) 中的同名文件。校验和用于确认下载内容是否一致，不能验证发布者身份。
+**v1.0.3 未做 Windows 代码签名。** 请从本仓库的 [Releases](https://github.com/young0081/QingBox/releases) 下载。可在下载目录用 PowerShell 核对 [SHA-256 清单](https://github.com/young0081/QingBox/releases/download/v1.0.3/SHA256SUMS.txt) 中的同名文件。校验和用于确认下载内容是否一致，不能验证发布者身份。
 
 ```powershell
 Get-FileHash -Algorithm SHA256 .\QingBox-Setup.exe
@@ -36,9 +36,9 @@ Get-FileHash -Algorithm SHA256 .\QingBox-Setup.exe
 
 Windows 11 一级菜单需要注册菜单组件，可能提示管理员确认或受系统策略限制。便携版也可在「右键菜单」中启用经典菜单，按 Shift+F10 或选择「显示更多选项」即可使用。删除或移动便携版前，请先撤销已启用的集成。
 
-## 从旧版更新到 v1.0.2
+## 从旧版更新
 
-v1.0.1 是首个公开版。若你安装过标为 v1.1.2 的版本，也可直接更新到 v1.0.2，无需卸载。本次更正了版本号，保留快捷压缩、解压进度窗和右键菜单图标等功能。详见[版本记录](CHANGELOG.md)。
+v1.0.1 是首个公开版。v1.0.3 安装器可从 v1.0.1、v1.0.2、v1.0.3 的开发版和此前标为 v1.1.2 的原版安装包直接更新，无需卸载。详见[版本记录](CHANGELOG.md)。
 
 退出轻匣后运行新版安装器，核对原安装位置和版本，点击「立即更新」。安装器会保留快捷方式、偏好和已启用的右键菜单。一级菜单更新可能需要 Windows 授权。便携版可在退出程序后替换同一目录中的文件，并从「右键菜单」更新原有注册。
 
@@ -46,7 +46,7 @@ v1.0.1 是首个公开版。若你安装过标为 v1.1.2 的版本，也可直�
 
 右键快捷压缩、解压为同名文件夹和解压到此处只显示进度窗，成功后自动关闭。按 Esc 或点击「取消」可中止任务。需要密码或发生错误时，小窗会显示提示。
 
-- **设为默认应用**　在「偏好设置」点击「设为默认应用」，在 Windows 中逐项选择希望用轻匣打开的格式。若系统只显示应用列表，请搜索 QingBox。
+- **设为默认应用**　在「偏好设置 → 设为默认应用」查看 26 种格式的关联状态。在兼容的 Windows 11 系统上，安装版和便携版都支持「一键关联」和「逐项确认」。勾选格式后选择操作方式，保持系统窗口在前台，按 Esc 可停止。未生效的格式会保留勾选，方便重试。若无法识别窗口，请点击「系统设置」手动选择。
 - **右键快速压缩**　右键单个文件夹「照片」，选择“压缩为「照片.zip」”，即可在同一位置生成 ZIP。其他格式、加密及分卷请使用「用轻匣压缩…」。
 - **右键快速解压**　右键「照片.zip」选择“解压为「照片」”。经典菜单对应「压缩为同名 ZIP」和「解压为同名文件夹」。默认重名自动编号，也可在偏好设置中选择「停止此包」。
 - **只取一个文件**　拖入压缩包，搜索文件名。双击可预览文本或图片，右键可单独解压。搜索只过滤列表，未勾选条目时会解压整个包。
@@ -102,7 +102,7 @@ pwsh -File scripts/release.ps1
 
 ## 反馈与许可
 
-请在 [Issues](https://github.com/young0081/QingBox/issues) 中提供 Windows 版本、归档格式、复现步骤和错误提示。请勿上传密码、个人文件或含隐私的路径。
+请在 [Issues](https://github.com/young0081/QingBox/issues) 中提供 Windows 版本、归档格式、复现步骤和错误提示。默认应用设置失败时，可在该窗口点击「复制诊断」，检查内容后粘贴到反馈中。请勿上传密码、个人文件或含隐私的路径。
 
 轻匣采用 [MIT 许可证](LICENSE)。第三方组件各自保留原许可，发行包在 `Notices` 目录中提供许可声明、依赖清单和相关源码。
 

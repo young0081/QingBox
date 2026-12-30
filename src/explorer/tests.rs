@@ -8,6 +8,35 @@ fn apply(root: &RegKey, exe: &Path, op: Action) -> Result<Status> {
 struct Branch(String);
 
 #[test]
+fn default_guide_reuses_installed_copy_and_repairs_a_missing_one() -> Result<()> {
+    let (_guard, software, classes) = isolated();
+    let dir = tempfile::tempdir()?;
+    let installed = dir.path().join("轻 匣.exe");
+    std::fs::write(&installed, [])?;
+    let portable = dir.path().join("portable.exe");
+    let original = classes.create_subkey(".zip")?.0;
+    original.set_value("", &"Previous.Application")?;
+    assert!(ensure_candidate(&software, &installed)?);
+    assert!(!ensure_candidate(&software, &installed)?);
+    assert!(!ensure_candidate(&software, &portable)?);
+    let command = classes.open_subkey(r"QingBox.Archive\shell\open\command")?;
+    assert!(matches_value(
+        &command,
+        "",
+        &quoted(&installed, r#" --open "%1""#)
+    )?);
+    std::fs::remove_file(&installed)?;
+    assert!(ensure_candidate(&software, &portable)?);
+    assert!(matches_value(
+        &command,
+        "",
+        &quoted(&portable, r#" --open "%1""#)
+    )?);
+    assert!(matches_value(&original, "", &"Previous.Application")?);
+    Ok(())
+}
+
+#[test]
 fn open_with_is_independent_and_preserves_foreign_values() -> Result<()> {
     let (_guard, software, root) = isolated();
     let exe = Path::new(r"C:\Tools\QingBox.exe");

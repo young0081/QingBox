@@ -61,7 +61,7 @@ impl Preferences {
 pub(super) struct Dialog {
     draft: Preferences,
     #[cfg(windows)]
-    defaults: Option<anyhow::Result<()>>,
+    defaults: Option<super::defaults::Dialog>,
 }
 
 impl Dialog {
@@ -151,6 +151,13 @@ impl Desktop {
         let Some(dialog) = &mut self.settings else {
             return;
         };
+        #[cfg(windows)]
+        if let Some(defaults) = &mut dialog.defaults {
+            if defaults.show(ctx) {
+                dialog.defaults = None;
+            }
+            return;
+        }
         let draft = &mut dialog.draft;
         let pal = palette(ctx.style().visuals.dark_mode);
         let mut apply = false;
@@ -207,54 +214,43 @@ impl Desktop {
                 };
                 group(top + header, 3);
                 group(top + header + row_h * 3. + gap, 2);
-                let row = |i: usize, name: &str, hint: &str, error: bool| {
+                let row = |i: usize, name: &str, hint: &str| {
                     let y = top + header + (i as f32 + 0.5) * row_h + if i >= 3 { gap } else { 0. };
                     label(&p, left + 18., y - 10., name, title(15.), pal.ink);
-                    label(
-                        &p,
-                        left + 18.,
-                        y + 11.,
-                        hint,
-                        font(12.5),
-                        if error { pal.error } else { pal.muted },
-                    );
+                    label(&p, left + 18., y + 11., hint, font(12.5), pal.muted);
                     center(right - 120., y, 204., 36.)
                 };
-                let view = row(0, "浏览方式", "选择打开压缩包时的文件视图", false);
+                let view = row(0, "浏览方式", "选择打开压缩包时的文件视图");
                 choice(ui, view, &mut draft.tree, ["全部路径", "按目录浏览"]);
-                let conflict = row(1, "遇到同名项", "解压和快捷压缩时始终保留原件", false);
+                let conflict = row(1, "遇到同名项", "解压和快捷压缩时始终保留原件");
                 choice(ui, conflict, &mut draft.strict, ["自动编号", "停止此包"]);
                 let format = row(
                     2,
                     "默认压缩格式",
                     "用于新建压缩包，右键快捷压缩始终使用 ZIP",
-                    false,
                 );
                 format_picker(ui, format, &mut draft.format);
                 #[cfg(windows)]
                 {
-                    let (hint, failed) = match &dialog.defaults {
-                        None => ("在 Windows 中选择由轻匣打开的文件格式", false),
-                        Some(Ok(())) => ("在系统设置中选择格式，找不到时搜索 QingBox", false),
-                        Some(Err(_)) => ("未能打开设置，将鼠标悬停在按钮上查看原因", true),
+                    let hint = if !crate::explorer::default_apps::Environment::current().can_guide()
+                    {
+                        "检查已关联的格式，前往 Windows 设置修改"
+                    } else {
+                        "勾选压缩格式，一键关联到轻匣"
                     };
-                    let defaults = row(3, "默认应用", hint, failed);
-                    let reason = match &dialog.defaults {
-                        Some(Err(err)) => format!("{err:#}"),
-                        _ => "将 QingBox 加入打开方式，并前往 Windows 默认应用设置".to_owned(),
-                    };
+                    let defaults = row(3, "默认应用", hint);
                     if button_with_hint(
                         ui,
                         defaults,
                         "设为默认应用",
                         Some(Icon::Menu),
                         Style::Outline,
-                        &reason,
+                        "选择希望双击时用轻匣打开的压缩包格式",
                     ) {
-                        dialog.defaults = Some(crate::explorer::choose_defaults());
+                        dialog.defaults = Some(super::defaults::Dialog::new(ctx));
                     }
                 }
-                let cleanup = row(4, "临时文件", "检查所选目录中未完成的轻匣任务", false);
+                let cleanup = row(4, "临时文件", "检查所选目录中未完成的轻匣任务");
                 if button_with_hint(
                     ui,
                     cleanup,

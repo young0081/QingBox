@@ -18,6 +18,7 @@ use windows::{
     },
     core::{BOOL, GUID, HRESULT, IUnknown, Interface, PWSTR, Ref, Result, implement},
 };
+pub mod defaults;
 mod modern;
 #[path = "../../../src/archive/names.rs"]
 mod names;

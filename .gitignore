@@ -31,6 +31,7 @@
 !/scripts/menu-package.ps1
 !/scripts/setup.ps1
 !/scripts/setup-payload.py
+!/scripts/windows_version.py
 !/scripts/deliver.py
 !/scripts/notices.py
 !/scripts/licenses/*/LICENSE
