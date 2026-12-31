@@ -15,8 +15,8 @@
   <title>轻匣 QingBox · 免费开源的 Windows 压缩与解压工具</title>
   <link rel="icon" type="image/png" href="assets/qingbox.png">
   <script src="theme.js"></script>
-  <link rel="stylesheet" href="site.css">
-  <script src="site.js" defer></script>
+  <link rel="stylesheet" href="site.css?v=2">
+  <script src="site.js?v=2" defer></script>
 </head>
 <body id="top">
   <a class="skip" href="#main">跳至主要内容</a>
@@ -48,8 +48,8 @@
           </div>
           <div class="meta"><span data-version>v1.0.5</span><i></i>Windows x64<i></i><span data-size="setup">17.0 MiB</span><a href="#updates">更新日志 <svg class="icon i-right" aria-hidden="true"><use href="assets/icons.svg#right"/></svg></a></div>
         </div>
-        <div class="stage" aria-hidden="true">
-          <div class="art">
+        <div class="stage">
+          <div class="art" aria-hidden="true">
             <div class="orbit one"></div><div class="orbit two"></div>
             <div class="shine s1"></div><div class="shine s2"></div><div class="shine s3"></div>
             <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div>
@@ -58,6 +58,12 @@
             <div class="doc rar"><span>RAR</span></div>
             <img class="product" src="assets/unpack.png" width="512" height="512" fetchpriority="high" alt="">
           </div>
+          <button type="button" class="icon-btn" id="motion" aria-label="暂停插画动画" hidden>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path class="pause" d="M8 5v14M16 5v14" stroke-width="3"/>
+              <path class="play" d="M6 4l13 8-13 8z" fill="currentColor"/>
+            </svg>
+          </button>
         </div>
       </div>
     </section>
@@ -106,42 +112,56 @@
       </div>
     </section>
 
-    <section id="performance" class="section soft">
+    <section id="performance" class="section soft" aria-labelledby="test-title">
       <div class="wrap performance">
         <div>
-          <h2>同一份项目，<br>压缩要多久？</h2>
-          <p class="copy">用包含编译产物的 Rust 项目实测。共 43,394 个文件，原始大小 19.14 GiB，两种格式都通过了完整性检查。</p>
-          <details class="method">
-            <summary>查看测试条件 <svg class="icon i-down" aria-hidden="true"><use href="assets/icons.svg#down"/></svg></summary>
-            <p>2026 年 12 月 31 日，Windows x64，AMD Ryzen AI 7 H 350（8 核 16 线程）。使用轻匣 v1.0.5-dev.2 与 Bandizip 8.03 Beta 命令行默认档对比。</p>
-            <p>计时从启动进程到归档写入完成，含扫描，不含校验。未清空系统缓存。每项为一次测量，具体结果随文件、内存和硬件而变。</p>
-            <p>两份轻匣归档的解压内容均已与原文件逐一核对 SHA-256。压缩 7Z 时，轻匣进程的内存峰值为 3,199 MiB，Bandizip 为 2,485 MiB。</p>
-          </details>
+          <h2 id="test-title">19.14 GiB 的项目，<br>能压到多小？</h2>
+          <p class="copy">用轻匣打包一个完整的 Rust 项目。样本含 43,394 个文件、3,669 个目录，保留了编译产物、Git 历史和隐藏文件。</p>
+          <dl class="test-setup">
+            <div><dt>测试版本</dt><dd>轻匣 v1.0.5-dev.2 命令行版</dd></div>
+            <div><dt>系统</dt><dd>Windows 11 x64 · 32 GiB 内存</dd></div>
+            <div><dt>处理器</dt><dd>AMD Ryzen AI 7 H 350（8 核 16 线程）</dd></div>
+            <div><dt>存储</dt><dd>从同一块 NVMe SSD 读取和写入</dd></div>
+          </dl>
         </div>
         <div class="chart">
           <div class="chart-top">
-            <h3>压缩耗时与体积</h3>
+            <h3>压缩结果</h3>
             <div class="switch" role="group" aria-label="选择压缩格式" hidden>
-              <button aria-pressed="true" data-chart="seven">7Z</button><button aria-pressed="false" data-chart="zip">ZIP</button>
+              <button aria-pressed="true" aria-controls="seven" data-chart="seven">7Z</button>
+              <button aria-pressed="false" aria-controls="zip" data-chart="zip">ZIP</button>
             </div>
           </div>
-          <div class="chart-head"><span>耗时越短越好</span><span>压缩包大小</span></div>
-          <div class="series" id="seven" aria-label="7Z 压缩结果">
-            <div class="row"><strong>轻匣 · 7Z 标准</strong><span>3,482.24 MiB</span></div>
-            <div class="meter"><span style="--bar:57.75%">275.43 秒</span></div>
-            <div class="row"><strong>Bandizip · 7Z 默认</strong><span>3,726.43 MiB</span></div>
-            <div class="meter baseline"><span>476.96 秒</span></div>
-            <p>这次少用 <b>201.54 秒</b>，压缩包小了 <b>244.19 MiB</b>。</p>
+          <div aria-live="polite" aria-atomic="true">
+            <div class="series" id="seven">
+              <div class="row"><strong>7Z 标准档</strong><span>节省 82.23% 空间</span></div>
+              <div class="volume">3.40 <span>GiB</span> <span class="share">占原体积 17.77%</span></div>
+              <div class="meter" aria-hidden="true"><span style="--bar:17.77%"></span></div>
+              <dl class="metrics">
+                <div><dt>压缩耗时</dt><dd>275.43 <span>秒</span></dd></div>
+                <div><dt>平均速度</dt><dd>71.15 <span>MiB/s</span></dd></div>
+                <div><dt>峰值内存</dt><dd>3,199.37 <span>MiB</span></dd></div>
+              </dl>
+            </div>
+            <div class="series" id="zip">
+              <div class="row"><strong>ZIP 快速档</strong><span>节省 65.16% 空间</span></div>
+              <div class="volume">6.67 <span>GiB</span> <span class="share">占原体积 34.84%</span></div>
+              <div class="meter" aria-hidden="true"><span style="--bar:34.84%"></span></div>
+              <dl class="metrics">
+                <div><dt>压缩耗时</dt><dd>54.94 <span>秒</span></dd></div>
+                <div><dt>平均速度</dt><dd>356.71 <span>MiB/s</span></dd></div>
+                <div><dt>峰值内存</dt><dd>56.31 <span>MiB</span></dd></div>
+              </dl>
+            </div>
           </div>
-          <div class="series" id="zip" aria-label="ZIP 压缩结果">
-            <div class="row"><strong>轻匣 · ZIP 快速</strong><span>6,827.28 MiB</span></div>
-            <div class="meter"><span style="--bar:73.66%">54.94 秒</span></div>
-            <div class="row"><strong>Bandizip · ZIP 默认</strong><span>6,845.66 MiB</span></div>
-            <div class="meter baseline"><span>74.59 秒</span></div>
-            <p>这次少用 <b>19.65 秒</b>，压缩包小了 <b>18.38 MiB</b>。</p>
-          </div>
-          <small>轻匣 v1.0.5-dev.2 与 Bandizip 8.03 Beta，命令行单次实测。</small>
+          <small>2026 年 12 月 31 日实测。每个档位各运行一次，未清空系统缓存。实际表现随文件类型、硬件和系统负载而变化。</small>
         </div>
+        <details class="method">
+          <summary>查看压缩设置、计时与校验方法 <svg class="icon i-down" aria-hidden="true"><use href="assets/icons.svg#down"/></svg></summary>
+          <p><strong>压缩设置</strong>　使用安装包中的 qingbox-cli.exe 分别执行 <code>create 7z</code> 和 <code>create zip</code>，输出到项目外的临时目录。7Z 使用 LZMA2、24 MiB 字典和 25 个归档块。ZIP 使用快速档，DEFLATE 等级为 6，启用 ZIP64。</p>
+          <p><strong>计时范围</strong>　从进程启动计时，包含目录扫描、压缩和写入，直到归档保存完成。完整性检查和解压校验另行执行。平均速度按原始字节数除以总用时计算，峰值内存取进程的峰值工作集。</p>
+          <p><strong>体积与校验</strong>　原文件共 20,548,140,845 字节。7Z 归档为 3,651,390,045 字节，ZIP 归档为 7,158,923,244 字节。节省比例按未舍入的字节数计算。两份归档均通过完整性检查，解压后逐一核对了文件路径、大小和 SHA-256，结果与原文件一致。</p>
+        </details>
       </div>
     </section>
 
