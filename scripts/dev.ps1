@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-  [ValidateSet("run","check","test","interop","release","bench")]
+  [ValidateSet("run","check","test","interop","release","bench","bench-7z")]
   [string] $Task = "run",
   [string] $SevenZip = (Join-Path $env:ProgramFiles "7-Zip\7z.exe")
 )
@@ -21,7 +21,7 @@ try {
         if (!$found) {throw "Install Rust 1.94+ x64 MSVC with rustfmt and clippy."}
         $env:Path = "$($found.DirectoryName);$env:Path"
     }
-    if ($Task -in "interop","bench") {
+    if ($Task -in "interop","bench","bench-7z") {
         if (!(Test-Path -LiteralPath $SevenZip -PathType Leaf)) { throw "Provide -SevenZip with a local path to 7z.exe" }
         $env:QINGBOX_7Z = (Resolve-Path -LiteralPath $SevenZip).Path
     }
@@ -41,6 +41,7 @@ try {
             Invoke-QingBoxCargo test --locked --test interop '--' --ignored --nocapture
         }
         "bench" { Invoke-QingBoxCargo run --locked --release --example benchmark }
+        "bench-7z" { Invoke-QingBoxCargo run --locked --release --example benchmark '--' '--7z' }
         "release" {
             Invoke-QingBoxCargo build --release --locked --bins
             Invoke-QingBoxCargo build --release --locked -p qingbox-shell

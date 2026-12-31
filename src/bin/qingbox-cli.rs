@@ -15,7 +15,7 @@ const HELP: &str = "轻匣命令行    QingBox CLI
   qingbox-cli test [--ask] <压缩包>...
   qingbox-cli extract [-o 已有目录] [--here] [--strict] [--entry 包内路径] [--ask] <压缩包>...
   qingbox-cli create [--ask] [--split-mib N] <格式> <输出文件> <输入>...
-格式    zip  zip-standard  zip-store  7z  tar  tar.gz  tar.zst
+格式    zip  zip-standard  zip-store  7z  7z-fast  tar  tar.gz  tar.zst
 默认解到同名新文件夹。--here 直接解到目标目录。--strict 遇到重名停止该包。
 --ask 从终端隐藏输入密码。ZIP 加密文件内容，7Z 同时保护文件名。
 --entry 可重复。-- 之后均按路径解释。多包中的单项失败不阻断其余项。
@@ -109,6 +109,7 @@ fn pack_format(value: &std::path::Path) -> Result<PackFormat> {
         Some("zip-standard") => PackFormat::ZipStandard,
         Some("zip-store") => PackFormat::ZipStore,
         Some("7z") => PackFormat::Seven,
+        Some("7z-fast") => PackFormat::SevenFast,
         Some("tar") => PackFormat::Tar,
         Some("tar.gz") => PackFormat::TarGz,
         Some("tar.zst") => PackFormat::TarZst,

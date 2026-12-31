@@ -31,12 +31,22 @@ struct Encoder<'a> {
     current: Option<(&'a Source, File)>,
 }
 
+struct Encoded {
+    bytes: Vec<u8>,
+    crc: Hasher,
+    method: u16,
+}
+
 impl<'a> Encoder<'a> {
-    fn encode(&mut self, piece: &Piece<'a>, progress: &Progress) -> Result<(Vec<u8>, Hasher)> {
+    fn encode(&mut self, piece: &Piece<'a>, progress: &Progress) -> Result<Encoded> {
         progress.check()?;
         let mut crc = Hasher::new();
         if piece.file.directory {
-            return Ok((Vec::new(), crc));
+            return Ok(Encoded {
+                bytes: Vec::new(),
+                crc,
+                method: 0,
+            });
         }
         // Retain at most one handle per worker across chunks of a large file.
         let mut file = match self.current.take() {
@@ -56,7 +66,11 @@ impl<'a> Encoder<'a> {
         progress.account(piece.len)?;
         crc.update(&self.input);
         let Some(deflate) = &mut self.deflate else {
-            return Ok((std::mem::take(&mut self.input), crc));
+            return Ok(Encoded {
+                bytes: std::mem::take(&mut self.input),
+                crc,
+                method: 0,
+            });
         };
         // Sync ends with a byte-aligned, non-final stored block. Only the
         // last piece sets BFINAL. No history is referenced across pieces.
@@ -78,7 +92,22 @@ impl<'a> Encoder<'a> {
                 },
             "DEFLATE 压缩块不完整"
         );
-        Ok((bytes, crc))
+        // Only a complete entry can switch methods. Earlier pieces of a
+        // multi-piece entry may already be on disk as a DEFLATE stream.
+        if piece.offset == 0 && piece.last() && bytes.len() >= piece.len {
+            bytes.clear();
+            bytes.extend_from_slice(&self.input);
+            return Ok(Encoded {
+                bytes,
+                crc,
+                method: 0,
+            });
+        }
+        Ok(Encoded {
+            bytes,
+            crc,
+            method: 8,
+        })
     }
 }
 
@@ -88,11 +117,7 @@ pub(super) fn write(
     format: PackFormat,
     progress: &Progress,
 ) -> Result<()> {
-    let level = match format {
-        PackFormat::Zip => Some(Compression::new(3)),
-        PackFormat::ZipStandard => Some(Compression::new(6)),
-        _ => None,
-    };
+    let level = super::zip_level(format).map(Compression::new);
     let mut pieces = Vec::new();
     for file in sources {
         for offset in (0..file.size.max(1)).step_by(CHUNK as usize) {
@@ -123,16 +148,17 @@ pub(super) fn write(
                 .encode(piece, progress)
                 .with_context(|| format!("压缩 {} 失败", piece.file.name))
         },
-        |piece, (bytes, hash)| {
+        |piece,
+         Encoded {
+             bytes,
+             crc: hash,
+             method,
+         }| {
             progress.check()?;
             if piece.offset == 0 {
                 record = Record {
                     offset: pos,
-                    method: if level.is_some() && !piece.file.directory {
-                        8
-                    } else {
-                        0
-                    },
+                    method,
                     ..Default::default()
                 };
                 crc = hash;

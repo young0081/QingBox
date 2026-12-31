@@ -19,6 +19,21 @@ fn quick_progress_uses_actual_nested_file_sizes_in_both_directions() {
 }
 
 #[test]
+fn quick_seven_respects_strict_mode_and_cancellation() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("main.rs");
+    fs::write(&file, b"input").unwrap();
+    let existing = dir.path().join("main.rs.7z");
+    fs::write(&existing, b"keep").unwrap();
+    let p = Progress::default();
+    assert!(qingbox::seven_item(&file, true, &p).is_err());
+    p.cancel();
+    assert!(qingbox::seven_item(&file, false, &p).is_err());
+    assert_eq!(fs::read(existing).unwrap(), b"keep");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[test]
 fn quick_zip_keeps_existing_paths_and_obeys_strict_mode() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().join("空目录.tar");

@@ -26,6 +26,7 @@ function Find-QingBoxMenu {
     # a single icon-bearing parent on both selection types for the new layout.
     $group='6671e3a8-0ad9-48bc-a320-95411b4ab025'
     $script:hasGroup = $null -ne $manifest.SelectSingleNode("//*[local-name()='Class' and @Id='$group' and @Path='qingbox_shell.dll']")
+    $script:hasGroup = $script:hasGroup -and $null -ne $manifest.SelectSingleNode("//*[local-name()='Class' and @Id='6671e3a8-0ad9-48bc-a320-95411b4ab026' and @Path='qingbox_shell.dll']")
     foreach ($type in @('*','Directory')) {
         $verbs=$manifest.SelectNodes("//*[local-name()='ItemType' and @Type='$type']/*[local-name()='Verb']")
         $script:hasGroup=$script:hasGroup -and $verbs.Count -eq 1 -and $verbs[0].Clsid -eq $group

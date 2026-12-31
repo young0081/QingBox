@@ -30,6 +30,18 @@ pub fn default_apps(page: Option<&str>) -> bool {
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{mem::size_of_val, ptr};
 
+/// Snapshot for sizing the compression pool. Respect both free RAM and commit.
+pub fn available_memory() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut status = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: status is writable and its length identifies the structure version.
+    (unsafe { GlobalMemoryStatusEx(&mut status) } != 0)
+        .then_some(status.ullAvailPhys.min(status.ullAvailPageFile))
+}
+
 /// Move one staged object on the same volume, never replacing an existing target.
 pub fn publish(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;

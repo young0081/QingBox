@@ -114,6 +114,12 @@ fn upgrade_packaged_files_in_isolation() -> Result<()> {
         &|_, _| {},
     )?;
     f.set_version(&previous)?;
+    // Simulate an older menu registration without the new quick action.
+    for class in ["*", "Directory"] {
+        f.scope
+            .software
+            .delete_subkey_all(format!(r"Classes\{class}\shell\QingBox.Seven"))?;
+    }
     let keep = dir.join("保留.zip");
     fs::write(&keep, b"keep")?;
     let summary = update(
@@ -125,6 +131,11 @@ fn upgrade_packaged_files_in_isolation() -> Result<()> {
         &|_, _| {},
     )?;
     assert!(summary.classic && summary.notes.is_empty());
+    for class in ["*", "Directory"] {
+        let command = format!(r"Classes\{class}\shell\QingBox.Seven\command");
+        let value: String = f.scope.software.open_subkey(command)?.get_value("")?;
+        assert!(value.ends_with(r#" --7z-here "%1""#));
+    }
     assert_eq!(f.scope.update_from()?, None);
     let key = f.scope.owned()?.unwrap();
     assert_eq!(key.get_value::<String, _>("DisplayVersion")?, VERSION);
@@ -238,10 +249,19 @@ fn update_preserves_files_and_options_and_uninstalls_cleanly() -> Result<()> {
             f.scope
                 .software
                 .delete_subkey_all(r"Classes\Directory\shell\QingBox.ZipFolder")?;
+            for class in ["*", "Directory"] {
+                f.scope
+                    .software
+                    .delete_subkey_all(format!(r"Classes\{class}\shell\QingBox.Seven"))?;
+            }
         }
         assert_eq!(f.scope.update_from()?.as_deref(), Some("1.0.1"));
         let info = f.upgrade(&|_, _| {})?;
         assert_eq!(info.classic, classic);
+        for class in ["*", "Directory"] {
+            let command = format!(r"Classes\{class}\shell\QingBox.Seven\command");
+            assert_eq!(f.scope.software.open_subkey(command).is_ok(), classic);
+        }
         assert!(info.notes.is_empty(), "{:?}", info.notes);
         assert_eq!(
             f.scope.links().map(|(p, _)| file_hash(&p).unwrap()),

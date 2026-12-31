@@ -308,12 +308,12 @@ impl Desktop {
             ctx.set_theme(theme::load(path));
         }
         let here = args.peek().is_some_and(|a| a == "--extract-here");
-        let zip_folder = args.peek().is_some_and(|a| a == "--zip-folder");
-        if zip_folder || args.peek().is_some_and(|a| a == "--create") {
+        let quick_pack = quick::pack_format(args.peek());
+        if quick_pack.is_some() || args.peek().is_some_and(|a| a == "--create") {
             app.mode = Mode::Pack;
             args.next();
-            if zip_folder {
-                app.pack.format = PackFormat::Zip;
+            if let Some(format) = quick_pack {
+                app.pack.format = format;
             }
         } else if quick_window || args.peek().is_some_and(|a| a == "--open") {
             args.next();
@@ -329,21 +329,27 @@ impl Desktop {
             !quick_window || !paths.is_empty(),
             "未选择要处理的文件或文件夹。"
         );
-        if zip_folder {
-            let [folder] = paths.as_slice() else {
-                anyhow::bail!("快捷压缩需要选中一个文件夹。多选时请使用「用轻匣压缩」。");
+        if quick_pack.is_some() {
+            let [input] = paths.as_slice() else {
+                anyhow::bail!("快捷压缩只支持单选。多选时请使用「用轻匣压缩」。");
             };
-            anyhow::ensure!(folder.file_name().is_some(), "无法直接压缩根目录");
+            anyhow::ensure!(input.file_name().is_some(), "无法直接压缩根目录");
         }
         app.add(paths);
-        if zip_folder {
-            let folder = app.pack.inputs[0].clone();
-            app.start("正在压缩为 ZIP", move |progress| {
-                Ok(Outcome::Written(qingbox::zip_folder(
-                    &folder,
-                    prefs.strict,
-                    progress,
-                )?))
+        if let Some(format) = quick_pack {
+            let input = app.pack.inputs[0].clone();
+            let label = if format.is_seven() {
+                "正在压缩为 7Z"
+            } else {
+                "正在压缩为 ZIP"
+            };
+            app.start(label, move |progress| {
+                let output = if format.is_seven() {
+                    qingbox::seven_item(&input, prefs.strict, progress)?
+                } else {
+                    qingbox::zip_folder(&input, prefs.strict, progress)?
+                };
+                Ok(Outcome::Written(output))
             });
         } else if quick_window && app.mode == Mode::Batch {
             app.batch.here = here;

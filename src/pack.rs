@@ -29,17 +29,19 @@ pub enum PackFormat {
     ZipStandard,
     ZipStore,
     Seven,
+    SevenFast,
     Tar,
     TarGz,
     TarZst,
 }
 
 impl PackFormat {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Zip,
         Self::ZipStandard,
         Self::ZipStore,
         Self::Seven,
+        Self::SevenFast,
         Self::Tar,
         Self::TarGz,
         Self::TarZst,
@@ -50,7 +52,8 @@ impl PackFormat {
             Self::Zip => "ZIP · 快速",
             Self::ZipStandard => "ZIP · 标准",
             Self::ZipStore => "ZIP · 仅存储",
-            Self::Seven => "7Z",
+            Self::Seven => "7Z · 标准",
+            Self::SevenFast => "7Z · 快速",
             Self::Tar => "TAR",
             Self::TarGz => "TAR.GZ",
             Self::TarZst => "TAR.ZST",
@@ -61,14 +64,18 @@ impl PackFormat {
         matches!(self, Self::Zip | Self::ZipStandard | Self::ZipStore)
     }
 
+    pub fn is_seven(self) -> bool {
+        matches!(self, Self::Seven | Self::SevenFast)
+    }
+
     pub fn supports_password(self) -> bool {
-        self.is_zip() || self == Self::Seven
+        self.is_zip() || self.is_seven()
     }
 
     pub fn suffix(self) -> &'static str {
         match self {
             Self::Zip | Self::ZipStandard | Self::ZipStore => ".zip",
-            Self::Seven => ".7z",
+            Self::Seven | Self::SevenFast => ".7z",
             Self::Tar => ".tar",
             Self::TarGz => ".tar.gz",
             Self::TarZst => ".tar.zst",
@@ -87,21 +94,35 @@ fn ordinary(meta: &fs::Metadata) -> bool {
     meta.is_file() || meta.is_dir()
 }
 
-/// Quick action: keep the directory's entire name, including any dots.
-/// The normal staged writer still checks for races at publication time.
 pub fn zip_folder(folder: &Path, strict: bool, progress: &Progress) -> Result<PathBuf> {
-    let name = checked_name(folder)?;
     ensure!(folder.is_dir(), "请选择一个要压缩的文件夹");
+    quick_archive(folder, PackFormat::Zip, strict, progress)
+}
+
+pub fn seven_item(input: &Path, strict: bool, progress: &Progress) -> Result<PathBuf> {
+    quick_archive(input, PackFormat::Seven, strict, progress)
+}
+
+/// Preserve the full input name, including dots. The staged writer also
+/// checks for races when publishing the finished archive.
+fn quick_archive(
+    input: &Path,
+    format: PackFormat,
+    strict: bool,
+    progress: &Progress,
+) -> Result<PathBuf> {
+    let name = checked_name(input)?;
+    let suffix = format.suffix();
     for n in 1..=10_000 {
         progress.check()?;
         let file = if n == 1 {
-            format!("{name}.zip")
+            format!("{name}{suffix}")
         } else {
-            format!("{name} ({n}).zip")
+            format!("{name} ({n}){suffix}")
         };
-        let dest = folder.with_file_name(file);
+        let dest = input.with_file_name(file);
         if !crate::archive::publish::occupied(&dest)? {
-            create_zip(&[folder.to_owned()], &dest, progress)?;
+            create_archive(&[input.to_owned()], &dest, format, progress)?;
             return Ok(dest);
         }
         ensure!(!strict, "已有同名文件或文件夹，已停止压缩");
@@ -184,7 +205,8 @@ pub fn create_with_options(
             PackFormat::Zip
             | PackFormat::ZipStandard
             | PackFormat::ZipStore
-            | PackFormat::Seven => {
+            | PackFormat::Seven
+            | PackFormat::SevenFast => {
                 parallel::pack(traversal, inputs, writer, format, password)?;
             }
             PackFormat::Tar => traversal.tar(inputs, writer)?.flush()?,
@@ -282,24 +304,17 @@ impl Traversal<'_> {
 
     fn enumerate(&mut self, inputs: &[PathBuf], append: &mut Visit<'_>) -> Result<()> {
         for path in inputs {
-            self.add(
-                path,
-                checked_name(path)?.to_owned(),
-                fs::symlink_metadata(path)?,
-                append,
-            )?;
+            self.add(path, checked_name(path)?.to_owned(), append)?;
         }
         Ok(())
     }
 
-    fn add(
-        &mut self,
-        path: &Path,
-        name: String,
-        meta: fs::Metadata,
-        append: &mut Visit<'_>,
-    ) -> Result<()> {
+    fn add(&mut self, path: &Path, name: String, append: &mut Visit<'_>) -> Result<()> {
         self.progress.check()?;
+        // On NTFS the directory index can retain an old length when another
+        // hard link was written. Query the path without following a reparse point.
+        let meta =
+            fs::symlink_metadata(path).with_context(|| format!("无法读取文件信息：{name}"))?;
         ensure!(ordinary(&meta), "请移除链接、重解析点或特殊文件：{name}");
         let size = if meta.is_dir() { 0 } else { meta.len() };
         let entry = self
@@ -310,12 +325,7 @@ impl Traversal<'_> {
             for child in fs::read_dir(path)? {
                 let child = child?;
                 let file = child.path();
-                self.add(
-                    &file,
-                    format!("{name}/{}", checked_name(&file)?),
-                    child.metadata()?,
-                    append,
-                )?;
+                self.add(&file, format!("{name}/{}", checked_name(&file)?), append)?;
             }
         }
         Ok(())

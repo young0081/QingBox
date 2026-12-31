@@ -174,7 +174,7 @@ impl Dialog {
                     self.defaults = Some(super::defaults::Dialog::new(ctx));
                 }
             } else {
-                let (preview, _) = ui.allocate_exact_size(vec2(WIDTH, 180.), Sense::hover());
+                let (preview, _) = ui.allocate_exact_size(vec2(WIDTH, 192.), Sense::hover());
                 let p = ui.painter();
                 p.rect_filled(preview, 8, pal.base);
                 use qingbox_shell::Intent;
@@ -183,16 +183,17 @@ impl Dialog {
                     (Intent::Folder, Icon::Folder, "直接解压，独立目录"),
                     (Intent::Here, Icon::Down, "直接解压，保留已有项"),
                     (Intent::ZipFolder, Icon::Up, "单个文件夹，一键生成 ZIP"),
+                    (Intent::Seven, Icon::Up, "单个文件或文件夹，7Z 标准档"),
                     (Intent::Create, Icon::Stack, "自选格式、加密或分卷"),
                 ]
                 .into_iter()
                 .enumerate()
                 {
-                    let y = preview.top() + 18. + 36. * n as f32;
+                    let y = preview.top() + 16. + 32. * n as f32;
                     if n > 0 {
                         p.hline(
                             preview.left() + 14. ..=preview.right() - 14.,
-                            y - 18.,
+                            y - 16.,
                             Stroke::new(1., pal.line),
                         );
                     }

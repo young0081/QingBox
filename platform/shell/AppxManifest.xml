@@ -6,7 +6,7 @@
  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
  IgnorableNamespaces="uap rescap desktop4 desktop5 com">
- <Identity Name="QingBox.Desktop" Publisher="CN=QingBox" Version="1.0.4.0" ProcessorArchitecture="x64"/>
+ <Identity Name="QingBox.Desktop" Publisher="CN=QingBox" Version="1.0.5.0" ProcessorArchitecture="x64"/>
  <Properties>
   <DisplayName>轻匣 QingBox</DisplayName>
   <PublisherDisplayName>QingBox</PublisherDisplayName>
@@ -30,6 +30,7 @@
        <com:Class Id="6671e3a8-0ad9-48bc-a320-95411b4ab023" Path="qingbox_shell.dll" ThreadingModel="Both"/>
        <com:Class Id="6671e3a8-0ad9-48bc-a320-95411b4ab024" Path="qingbox_shell.dll" ThreadingModel="Both"/>
        <com:Class Id="6671e3a8-0ad9-48bc-a320-95411b4ab025" Path="qingbox_shell.dll" ThreadingModel="Both"/>
+       <com:Class Id="6671e3a8-0ad9-48bc-a320-95411b4ab026" Path="qingbox_shell.dll" ThreadingModel="Both"/>
       </com:SurrogateServer>
      </com:ComServer>
     </com:Extension>

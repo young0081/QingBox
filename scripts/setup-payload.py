@@ -33,7 +33,8 @@ with zipfile.ZipFile(files["QingBox.Explorer.msix"]) as z:
     version = tomllib.loads((root/"Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
     assert tree.find("{*}Identity").get("Version") == package_version(version)
     group = "6671e3a8-0ad9-48bc-a320-95411b4ab025"
-    assert tree.find(f".//{{*}}Class[@Id='{group}'][@Path='qingbox_shell.dll']") is not None
+    classes = {c.get("Id") for c in tree.findall(".//{*}Class") if c.get("Path") == "qingbox_shell.dll"}
+    assert classes == {f"6671e3a8-0ad9-48bc-a320-95411b4ab02{i}" for i in range(7)}
     for kind in ("*", "Directory"):
         verb, = tree.findall(f".//{{*}}ItemType[@Type='{kind}']/{{*}}Verb")
         assert verb.get("Id") == "QingBoxMenu" and verb.get("Clsid") == group

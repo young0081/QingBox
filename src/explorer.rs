@@ -83,10 +83,11 @@ fn menu(exe: &Path) -> Vec<Registration> {
             Intent::Folder => "Folder",
             Intent::Create => "Compress",
             Intent::ZipFolder => "ZipFolder",
+            Intent::Seven => "Seven",
         };
         let classes: Vec<_> = if intent == Intent::ZipFolder {
             vec![String::from("Directory")]
-        } else if intent == Intent::Create {
+        } else if matches!(intent, Intent::Create | Intent::Seven) {
             vec![String::from("*"), String::from("Directory")]
         } else {
             ARCHIVE_EXTENSIONS
@@ -102,7 +103,7 @@ fn menu(exe: &Path) -> Vec<Registration> {
                     ("Icon", quoted(exe, ",0")),
                     (
                         "MultiSelectModel",
-                        if intent == Intent::ZipFolder {
+                        if intent.single_item() {
                             "Single"
                         } else {
                             "Player"

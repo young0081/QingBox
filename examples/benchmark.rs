@@ -1,6 +1,6 @@
 //! Local, opt-in benchmark. Generates only disposable data inside target/.
 use anyhow::{Context, Result, ensure};
-use qingbox::{Action, Progress, create_zip, process};
+use qingbox::{Action, PackFormat, Progress, create_archive, create_zip, process};
 use std::{
     fs::{self, File},
     io::{Read, Write},
@@ -61,9 +61,78 @@ fn check(original: &Path, output: &Path) -> Result<()> {
     Ok(())
 }
 
+// Keep the original ZIP benchmark separate. These cases exercise 7z block
+// scheduling, including the old boundary at 8 MiB and the Copy fast path.
+fn benchmark_seven(seven: &std::ffi::OsStr) -> Result<()> {
+    for (label, files, kib) in [
+        ("small", 5000, 1),
+        ("batch", 96, 128),
+        ("medium", 8, 16 * 1024),
+        ("large", 1, 256 * 1024),
+        ("packed", 1, 64 * 1024),
+    ] {
+        let dir = tempfile::Builder::new()
+            .prefix("bench-7z-")
+            .tempdir_in("target")?;
+        let work = dir.path().canonicalize()?;
+        let src = work.join("source");
+        fs::create_dir(&src)?;
+        let mut seed = 123_u32;
+        let mut buf = vec![0; (kib * 1024).min(1 << 20)];
+        for i in 0..files {
+            let mut file = File::create(src.join(format!("{i:05}.bin")))?;
+            for _ in 0..kib * 1024 / buf.len() {
+                for b in &mut buf[..(kib * 512).min(1 << 19)] {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    *b = (seed >> 24) as u8;
+                }
+                file.write_all(&buf)?;
+            }
+        }
+        if label == "packed" {
+            let input = src.join("00000.bin");
+            create_zip(
+                std::slice::from_ref(&input),
+                &src.join("data.zip"),
+                &Progress::default(),
+            )?;
+            fs::remove_file(input)?;
+        }
+        let archive = work.join("data.7z");
+        let progress = Progress::default();
+        let start = Instant::now();
+        create_archive(
+            std::slice::from_ref(&src),
+            &archive,
+            PackFormat::Seven,
+            &progress,
+        )?;
+        let ms = start.elapsed().as_millis();
+        ensure!(progress.total_bytes() == Some(progress.bytes()));
+        ensure!(
+            Command::new(seven)
+                .current_dir(&work)
+                .args(["x", "data.7z", "-odata", "-y"])
+                .stdout(Stdio::null())
+                .status()?
+                .success()
+        );
+        check(&src, &work.join("data/source"))?;
+        println!(
+            "7z {label} input={} output={} create_ms={ms}",
+            progress.bytes(),
+            archive.metadata()?.len()
+        );
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     ensure!(!cfg!(debug_assertions), "请使用 --release");
     let seven = std::env::var_os("QINGBOX_7Z").context("请指定 QINGBOX_7Z")?;
+    if std::env::args().nth(1).as_deref() == Some("--7z") {
+        return benchmark_seven(&seven);
+    }
     for small in [false, true] {
         let dir = tempfile::Builder::new()
             .prefix("bench-")

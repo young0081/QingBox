@@ -553,3 +553,57 @@ fn solid_archive_late_selection_and_stream_integrity() {
     assert_eq!(fs::read_dir(out.join("solid")).unwrap().count(), 1);
     assert_eq!(progress.bytes(), 128 << 20);
 }
+
+#[test]
+#[ignore = "requires local 7-Zip"]
+fn encrypted_seven_copy_and_solid_stream_across_volumes() {
+    for format in [PackFormat::Seven, PackFormat::SevenFast] {
+        check_seven_volumes(format);
+    }
+}
+
+fn check_seven_volumes(format: PackFormat) {
+    let seven = std::env::var("QINGBOX_7Z").unwrap();
+    let d = tempdir().unwrap();
+    let root = d.path();
+    let files = ["random.data", "large1", "empty", "large2"].map(|name| root.join(name));
+    let mut x = 0x1357abcd_u32;
+    let mut payload = vec![0u8; (1 << 20) + 217];
+    for b in &mut payload {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        *b = x as u8;
+    }
+    fs::write(&files[0], payload).unwrap();
+    fs::write(&files[1], vec![17; (9 << 20) + 19]).unwrap();
+    fs::write(&files[2], []).unwrap();
+    fs::write(&files[3], vec![32; (9 << 20) + 17]).unwrap();
+    let archive = root.join("output.7z");
+    let p = Progress::default();
+    let first = qingbox::create_with_options(
+        &files,
+        &archive,
+        format,
+        &p,
+        Some("roundtrip"),
+        Some(111111),
+    )
+    .unwrap();
+    assert!(first.with_extension("002").is_file());
+    assert!(needs_password(
+        &process(&first, Action::List, &Progress::default()).unwrap_err()
+    ));
+    assert_eq!(p.total_bytes(), Some(p.bytes()));
+    run(
+        &seven,
+        root,
+        &["x", "output.7z.001", "-proundtrip", "-oexternal"],
+    );
+    for original in &files {
+        assert!(
+            fs::read(root.join("external").join(original.file_name().unwrap())).unwrap()
+                == fs::read(original).unwrap()
+        );
+    }
+}

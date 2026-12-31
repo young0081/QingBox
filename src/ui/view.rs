@@ -51,7 +51,7 @@ impl super::Running {
         }
         let rate = (n as f64 / elapsed) as u64;
         let mut result = format!("{}   {}/s", bytes(n), bytes(rate));
-        if let Some(total) = self.total
+        if let Some(total) = self.total.or_else(|| self.progress.total_bytes())
             && total > n
             && rate > 0
         {
@@ -393,7 +393,7 @@ impl Desktop {
                             RichText::new("设置密码").size(13.).color(pal.ink),
                         ),
                     )
-                    .on_hover_text(if self.pack.format == PackFormat::Seven {
+                    .on_hover_text(if self.pack.format.is_seven() {
                         "7Z 使用 AES-256 加密内容和文件名"
                     } else {
                         "ZIP 使用 AES-256 加密文件内容，文件名可见"
@@ -779,7 +779,11 @@ impl Desktop {
                 font(14.),
                 pal.muted,
             );
-            if let Some(total) = job.total.filter(|v| *v > 0) {
+            if let Some(total) = job
+                .total
+                .or_else(|| job.progress.total_bytes())
+                .filter(|v| *v > 0)
+            {
                 p.rect_filled(
                     xy(
                         left,
@@ -923,7 +927,7 @@ impl Desktop {
             ui.set_width(364.);
             ui.spacing_mut().item_spacing.y = 13.;
             let title_text = if creating {
-                if self.pack.format == PackFormat::Seven {
+                if self.pack.format.is_seven() {
                     "设置 7Z 密码"
                 } else {
                     "设置 ZIP 密码"
@@ -937,7 +941,7 @@ impl Desktop {
             }
             if creating {
                 ui.label(
-                    RichText::new(if self.pack.format == PackFormat::Seven {
+                    RichText::new(if self.pack.format.is_seven() {
                         "AES-256 加密文件内容和文件名。\n请妥善保管密码，轻匣不会保存。"
                     } else {
                         "AES-256 加密文件内容，文件名仍可见。\n请妥善保管密码，轻匣不会保存。"

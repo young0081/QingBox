@@ -112,17 +112,24 @@ pub enum Intent {
     Here,
     Create,
     ZipFolder,
+    // Offset 5 is already the packaged submenu's COM class.
+    Seven = 6,
 }
 
 impl Intent {
     // Append new commands so existing COM class identifiers stay stable.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Open,
         Self::Folder,
         Self::Here,
         Self::Create,
         Self::ZipFolder,
+        Self::Seven,
     ];
+
+    pub fn single_item(self) -> bool {
+        matches!(self, Self::ZipFolder | Self::Seven)
+    }
 
     pub fn option(self) -> &'static str {
         match self {
@@ -131,6 +138,7 @@ impl Intent {
             Self::Here => "--extract-here",
             Self::Create => "--create",
             Self::ZipFolder => "--zip-folder",
+            Self::Seven => "--7z-here",
         }
     }
     pub fn title(self) -> &'static str {
@@ -140,11 +148,12 @@ impl Intent {
             Self::Here => "轻匣 · 解压到此处",
             Self::Create => "用轻匣压缩…",
             Self::ZipFolder => "轻匣 · 压缩为同名 ZIP",
+            Self::Seven => "轻匣 · 压缩为同名 7Z",
         }
     }
     pub fn title_for(self, path: &std::path::Path) -> String {
         let name = match self {
-            Self::ZipFolder => path.file_name().and_then(|n| n.to_str()),
+            Self::ZipFolder | Self::Seven => path.file_name().and_then(|n| n.to_str()),
             Self::Folder => names::folder_stem(path),
             _ => None,
         };
@@ -156,10 +165,10 @@ impl Intent {
             display.push('…');
         }
         let display = display.replace('&', "&&");
-        if self == Self::ZipFolder {
-            format!("压缩为「{display}.zip」")
-        } else {
-            format!("解压为「{display}」")
+        match self {
+            Self::ZipFolder => format!("压缩为「{display}.zip」"),
+            Self::Seven => format!("压缩为「{display}.7z」"),
+            _ => format!("解压为「{display}」"),
         }
     }
     pub fn class(self) -> GUID {

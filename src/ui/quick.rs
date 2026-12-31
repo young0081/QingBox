@@ -1,7 +1,7 @@
 //! Explorer's direct actions own only this small window. They never render or
 //! dispatch input to the archive browser, even on the first or last frame.
 use super::{
-    Desktop, Mode, PasswordDialog, PasswordUse, Running,
+    Desktop, Mode, PackFormat, PasswordDialog, PasswordUse, Running,
     art::*,
     batch::State,
     theme::{colors, palette},
@@ -16,7 +16,16 @@ use std::{ffi::OsString, time::Duration};
 pub(crate) const SIZE: [f32; 2] = [432., 176.];
 
 pub(crate) fn handles(arg: Option<&OsString>) -> bool {
-    arg.is_some_and(|s| s == "--zip-folder" || s == "--extract-folder" || s == "--extract-here")
+    pack_format(arg).is_some()
+        || arg.is_some_and(|s| s == "--extract-folder" || s == "--extract-here")
+}
+
+pub(super) fn pack_format(arg: Option<&OsString>) -> Option<PackFormat> {
+    match arg?.to_str()? {
+        "--zip-folder" => Some(PackFormat::Zip),
+        "--7z-here" => Some(PackFormat::Seven),
+        _ => None,
+    }
 }
 
 impl Desktop {
@@ -58,7 +67,7 @@ impl Desktop {
                 } else if self.closing {
                     "正在取消"
                 } else if self.mode == Mode::Pack {
-                    "正在压缩为 ZIP"
+                    self.running.as_ref().map_or("正在压缩", |job| job.label)
                 } else {
                     "正在解压"
                 };

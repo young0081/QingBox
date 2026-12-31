@@ -44,7 +44,7 @@ with ZipFile(msix) as package:
     assert manifest.find("{*}Identity").attrib["Version"] == package_version(ver)
     group = "6671e3a8-0ad9-48bc-a320-95411b4ab025"
     classes = {c.get("Id") for c in manifest.findall(".//{*}Class") if c.get("Path") == "qingbox_shell.dll"}
-    assert len(classes) == 6 and group in classes
+    assert classes == {f"6671e3a8-0ad9-48bc-a320-95411b4ab02{i}" for i in range(7)}
     assert len(manifest.findall(".//{*}Verb")) == 2
     for kind in ("*", "Directory"):
         verb, = manifest.findall(f".//{{*}}ItemType[@Type='{kind}']/{{*}}Verb")
@@ -52,7 +52,7 @@ with ZipFile(msix) as package:
     types = {node.text for node in manifest.findall(".//{*}FileType")}
     assert len(types) >= 26 and {".iso",".wim",".lha",".rpm",".zip",".7z",".001"} <= types
     assert ("AppxSignature.p7x" in package.namelist()) == ("--signed" in sys.argv)
-    print(f"MSIX verified: {len(types)} extensions, 6 COM classes and one menu per selection type.")
+    print(f"MSIX verified: {len(types)} extensions, {len(classes)} COM classes and one menu per selection type.")
 
 with tempfile.TemporaryDirectory(dir=root/"target") as work:
     temp = Path(work)

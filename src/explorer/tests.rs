@@ -138,6 +138,11 @@ fn enable_repair_relocate_and_remove_preserve_defaults() -> Result<()> {
         apply(&software, exe, Enable)?;
         assert_eq!(apply(&software, exe, Inspect)?, Status::Enabled);
     }
+    for class in ["*", "Directory"] {
+        let key = root.open_subkey(format!(r"{class}\shell\QingBox.Seven"))?;
+        assert!(matches_value(&key, "MUIVerb", &"轻匣 · 压缩为同名 7Z")?);
+        assert!(matches_value(&key, "MultiSelectModel", &"Single")?);
+    }
     for verb in menu(exe) {
         if verb.path.starts_with("CLSID") {
             continue;
@@ -146,7 +151,7 @@ fn enable_repair_relocate_and_remove_preserve_defaults() -> Result<()> {
         assert!(matches_value(&key, "NeverDefault", &"")?);
         let id: String = key.open_subkey("DropTarget")?.get_value("CLSID")?;
         let intent = Intent::ALL.into_iter().find(|i| i.guid() == id).unwrap();
-        let model = if intent == Intent::ZipFolder {
+        let model = if intent.single_item() {
             "Single"
         } else {
             "Player"
@@ -195,6 +200,8 @@ fn foreign_verb_or_unknown_content_rolls_back_all_changes() -> Result<()> {
     root.create_subkey(path)?.0.set_value("", &"someone else")?;
     assert!(apply(&software, exe, Enable).is_err());
     assert!(root.open_subkey(r"*\shell\QingBox.Compress").is_err());
+    assert!(root.open_subkey(r"*\shell\QingBox.Seven").is_err());
+    assert!(root.open_subkey(r"Directory\shell\QingBox.Seven").is_err());
     assert!(matches_value(
         &root.open_subkey(path)?,
         "",

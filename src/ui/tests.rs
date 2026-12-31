@@ -545,6 +545,60 @@ fn command(key: Key) -> Event {
 }
 
 #[test]
+fn quick_seven_uses_standard_for_a_folder_or_file_without_changing_preferences() {
+    let ctx = Context::default();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let folder = root.join("项目 & 源码.v2");
+    fs::create_dir(&folder).unwrap();
+    let file = folder.join("main.rs");
+    fs::write(&file, b"fn main() {}").unwrap();
+    let theme = root.join("theme.txt");
+    let settings = root.join("settings.ini");
+    settings::Preferences {
+        format: PackFormat::ZipStore,
+        ..Default::default()
+    }
+    .save(&settings)
+    .unwrap();
+    let start = |path: &Path| {
+        let args = ["--7z-here".into(), path.as_os_str().to_owned()];
+        let mut app = Desktop::init(&ctx, args.into_iter(), Some(theme.clone())).unwrap();
+        assert!(app.quick_window && app.pack.format == PackFormat::Seven);
+        assert_eq!(app.running.as_ref().unwrap().label, "正在压缩为 7Z");
+        wait(&ctx, &mut app);
+        assert!(app.closing);
+        app.finished.unwrap()
+    };
+    let archive = root.join("项目 & 源码.v2.7z");
+    assert_eq!(start(&folder), archive);
+    assert_eq!(start(&folder), root.join("项目 & 源码.v2 (2).7z"));
+    let out = qingbox::process(&archive, Action::Extract(root), &Progress::default())
+        .unwrap()
+        .output
+        .unwrap();
+    assert_eq!(fs::read(out.join("main.rs")).unwrap(), b"fn main() {}");
+    let single = start(&file);
+    assert_eq!(single, folder.join("main.rs.7z"));
+    let entries = qingbox::process(&single, Action::Test, &Progress::default())
+        .unwrap()
+        .entries;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].name, "main.rs");
+    assert_eq!(
+        settings::Preferences::load(&settings).format,
+        PackFormat::ZipStore
+    );
+    assert!(Desktop::with_args(&ctx, ["--7z-here".into()].into_iter()).is_err());
+    let multi = [
+        "--7z-here".into(),
+        folder.into_os_string(),
+        file.into_os_string(),
+    ];
+    assert!(Desktop::with_args(&ctx, multi.into_iter()).is_err());
+}
+
+#[test]
 fn quick_folder_zip_and_extract_run_once_without_a_second_click() {
     let ctx = Context::default();
     let d = tempfile::tempdir().unwrap();

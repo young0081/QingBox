@@ -14,7 +14,7 @@ pub use archive::{
 };
 pub use pack::{
     PackFormat, ZipPlan, copy_zip, create_archive, create_archive_with_password,
-    create_with_options, create_zip, zip_folder,
+    create_with_options, create_zip, seven_item, zip_folder,
 };
 
 use anyhow::{Result, ensure};
@@ -33,7 +33,7 @@ const BLOCK: usize = 128 * 1024;
 #[derive(Default)]
 struct Counters {
     cancel: Arc<AtomicBool>,
-    bytes: AtomicU64,
+    bytes: Arc<AtomicU64>,
     total: AtomicU64,
     entries: AtomicU64,
 }

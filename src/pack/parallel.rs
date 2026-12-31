@@ -2,20 +2,16 @@
 //! when needed. Per-worker channels bound the number of outstanding batches even
 //! when the first one is much slower than the rest.
 mod plain;
+mod seven;
 use super::{PackFormat, Traversal, ordinary};
 use crate::{BLOCK, Progress, transfer, workers};
 use anyhow::{Context, Result, ensure};
-use sevenz_rust2::{
-    ArchiveEntry, ArchiveWriter, EncoderConfiguration, SourceReader,
-    encoder_options::{AesEncoderOptions, Lzma2Options},
-    prepare_block,
-};
 use std::{
     fs::File,
-    io::{self, BufReader, Cursor, Read, Seek, Write},
+    io::{Cursor, Seek, Write},
     path::PathBuf,
     sync::{
-        Arc, OnceLock,
+        OnceLock,
         atomic::{AtomicUsize, Ordering::Relaxed},
         mpsc::sync_channel,
     },
@@ -84,8 +80,12 @@ pub(super) fn pack(
         password.is_none() || sources.iter().any(|s| !s.directory),
         "仅含空目录，未找到可加密的文件"
     );
-    if format == PackFormat::Seven {
-        seven(writer, &sources, password, progress)
+    if format.is_seven() {
+        let fast = format == PackFormat::SevenFast;
+        if !fast && inputs.len() == 1 && sources.len() > 128 {
+            seven::order_for_solid(&mut sources);
+        }
+        seven::write(writer, &sources, password, progress, fast)
     } else if let Some(password) = password {
         encrypted_zip(writer, &sources, format, password, progress)
     } else {
@@ -167,6 +167,14 @@ fn ordered<I: Sync, S, T: Send>(
     })
 }
 
+fn zip_level(format: PackFormat) -> Option<u32> {
+    match format {
+        PackFormat::Zip => Some(6),
+        PackFormat::ZipStandard => Some(8),
+        _ => None,
+    }
+}
+
 fn encrypted_zip(
     writer: impl Write + Seek,
     sources: &[Source],
@@ -175,16 +183,12 @@ fn encrypted_zip(
     progress: &Progress,
 ) -> Result<()> {
     let mut options = zip::write::FileOptions::<()>::default();
-    options = if format == PackFormat::ZipStore {
-        options.compression_method(zip::CompressionMethod::Stored)
-    } else {
+    options = if let Some(level) = zip_level(format) {
         options
             .compression_method(zip::CompressionMethod::Deflated)
-            .compression_level(Some(if format == PackFormat::ZipStandard {
-                6
-            } else {
-                3
-            }))
+            .compression_level(Some(level.into()))
+    } else {
+        options.compression_method(zip::CompressionMethod::Stored)
     };
     options = options.with_aes_encryption(zip::AesMode::Aes256, password);
     let mut out = ZipWriter::new(writer);
@@ -242,133 +246,6 @@ fn write_zip(
         }
     }
     Ok(())
-}
-
-const SOLID_BYTES: u64 = 8 << 20;
-
-fn seven(
-    writer: impl Write + Seek,
-    sources: &[Source],
-    password: Option<&str>,
-    progress: &Progress,
-) -> Result<()> {
-    let count = workers(4);
-    let methods = |mut lzma: Lzma2Options| -> Vec<EncoderConfiguration> {
-        lzma.set_cancellation(progress.0.cancel.clone());
-        let mut methods = Vec::new();
-        if let Some(password) = password {
-            methods.push(AesEncoderOptions::new(password.into()).into());
-        }
-        methods.push(lzma.into());
-        methods
-    };
-    let mut out = ArchiveWriter::new(writer)?;
-    out.set_content_methods(methods(Lzma2Options::from_level_mt(
-        2,
-        count as u32,
-        4 << 20,
-    )));
-    out.set_encrypt_header(password.is_some());
-    let methods = Arc::new(methods(Lzma2Options::from_level(2)));
-    let total = sources.iter().map(|s| s.size).sum::<u64>();
-    let target = total.div_ceil(count as u64).clamp(1 << 20, SOLID_BYTES);
-    let groups = batches(sources, target, sources.len().div_ceil(count).clamp(2, 128));
-    ordered(
-        &groups,
-        count,
-        0,
-        || (),
-        |_, &group| {
-            progress.check()?;
-            if group[0].size > SOLID_BYTES || group.iter().all(|s| s.size == 0) {
-                return Ok(None);
-            }
-            let entries = group.iter().map(seven_entry).collect();
-            let readers = group
-                .iter()
-                .map(|s| SourceReader::new(LazyReader::new(s, progress)))
-                .collect();
-            Ok(Some(prepare_block(methods.clone(), entries, readers)?))
-        },
-        |&group, block| {
-            progress.check()?;
-            if let Some(block) = block {
-                out.push_prepared_block(block)?;
-            } else {
-                for source in group {
-                    let reader = (source.size > 0).then(|| LazyReader::new(source, progress));
-                    if source.size == 0 && !source.directory {
-                        source.open()?;
-                    }
-                    let added = out.push_archive_entry(seven_entry(source), reader)?;
-                    ensure!(source.size == added.size, "写入过程中源文件大小变化");
-                }
-            }
-            Ok(())
-        },
-    )?;
-    out.finish()?.flush()?;
-    Ok(())
-}
-
-fn seven_entry(source: &Source) -> ArchiveEntry {
-    if source.directory {
-        ArchiveEntry::new_directory(&source.name)
-    } else {
-        let mut entry = ArchiveEntry::new_file(&source.name);
-        entry.has_stream = source.size != 0;
-        entry
-    }
-}
-
-// sevenz requests all the readers for a solid block at once, but consumes
-// them in order. Keep just one open file and read buffer per encoder.
-struct LazyReader<'a> {
-    source: &'a Source,
-    progress: &'a Progress,
-    file: Option<BufReader<File>>,
-    remaining: u64,
-    done: bool,
-}
-
-impl<'a> LazyReader<'a> {
-    fn new(source: &'a Source, progress: &'a Progress) -> Self {
-        Self {
-            source,
-            progress,
-            file: None,
-            remaining: source.size,
-            done: source.directory,
-        }
-    }
-}
-
-impl Read for LazyReader<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.progress.check()?;
-        if self.done || buf.is_empty() {
-            return Ok(0);
-        }
-        if self.file.is_none() {
-            let file = self.source.open().map_err(io::Error::other)?;
-            let capacity = self.remaining.clamp(1, BLOCK as u64) as usize;
-            self.file = Some(BufReader::with_capacity(capacity, file));
-        }
-        let n = self.file.as_mut().unwrap().read(buf)?;
-        if n == 0 {
-            self.done = true;
-            self.file = None;
-            if self.remaining != 0 {
-                return Err(io::Error::other("源文件已截断"));
-            }
-        }
-        self.remaining = self
-            .remaining
-            .checked_sub(n as u64)
-            .ok_or_else(|| io::Error::other("源文件大小变化"))?;
-        self.progress.account(n)?;
-        Ok(n)
-    }
 }
 
 #[cfg(test)]

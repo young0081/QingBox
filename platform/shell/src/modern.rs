@@ -127,7 +127,7 @@ impl IEnumExplorerCommand_Impl for Commands_Impl {
 pub(super) struct Verb(pub(super) Intent);
 impl IExplorerCommand_Impl for Verb_Impl {
     fn GetTitle(&self, items: Ref<IShellItemArray>) -> Result<PWSTR> {
-        let name = if matches!(self.0, Intent::Folder | Intent::ZipFolder)
+        let name = if (self.0 == Intent::Folder || self.0.single_item())
             && let Some(items) = items.as_ref()
             // Only resolve a single display name on Explorer's UI thread.
             && matches!(unsafe { items.GetCount() }, Ok(1))
@@ -155,7 +155,7 @@ impl IExplorerCommand_Impl for Verb_Impl {
             return Ok(ECS_ENABLED.0 as u32);
         }
         let visible = items.as_ref().is_some_and(|items| {
-            if self.0 == Intent::ZipFolder {
+            if self.0.single_item() {
                 use windows::Win32::System::SystemServices::{
                     SFGAO_FILESYSTEM, SFGAO_FOLDER, SFGAO_STREAM,
                 };
@@ -168,7 +168,10 @@ impl IExplorerCommand_Impl for Verb_Impl {
                                 SIATTRIBFLAGS_AND,
                                 SFGAO_FOLDER | SFGAO_FILESYSTEM | SFGAO_STREAM,
                             )
-                            .is_ok_and(|attrs| attrs == (SFGAO_FOLDER | SFGAO_FILESYSTEM))
+                            .is_ok_and(|attrs| match self.0 {
+                                Intent::Seven => attrs.contains(SFGAO_FILESYSTEM),
+                                _ => attrs == (SFGAO_FOLDER | SFGAO_FILESYSTEM),
+                            })
                 };
             }
             selection(items).is_ok_and(|paths| {
@@ -231,12 +234,13 @@ mod tests {
             assert_eq!(commands.Next(&mut first, None), S_OK);
             let copy = commands.Clone()?;
             commands.Reset()?;
-            let mut all = [const { None }; 6];
+            let mut all = [const { None }; Intent::ALL.len() + 1];
             let mut n = 0;
             assert_eq!(commands.Next(&mut all, Some(&mut n)), S_FALSE);
             assert_eq!(n as usize, Intent::ALL.len());
             for (item, expected) in all.iter().zip(Intent::ALL) {
                 let command = item.as_ref().unwrap();
+                assert_ne!(expected.packaged(), GROUP_ID);
                 assert_eq!(command.GetCanonicalName()?, expected.packaged());
                 let child_icon = command.GetIcon(None)?;
                 let path = child_icon.to_string().unwrap();
@@ -274,11 +278,16 @@ mod tests {
             "压缩为「草稿.v3.zip」"
         );
         assert_eq!(Intent::ZipFolder.option(), "--zip-folder");
+        assert_eq!(
+            Intent::Seven.title_for(Path::new("项目 & 文档.v3")),
+            "压缩为「项目 && 文档.v3.7z」"
+        );
+        assert_eq!(Intent::Seven.option(), "--7z-here");
         assert_eq!(Intent::Folder.option(), "--extract-folder");
     }
 
     #[test]
-    fn real_shell_folder_has_an_immediate_zip_command() -> Result<()> {
+    fn quick_commands_use_the_selected_file_or_directory() -> Result<()> {
         let exe = std::env::current_exe().unwrap();
         let dir = exe.parent().unwrap();
         // SAFETY: use Shell interfaces on this apartment only, release before OleUninitialize.
@@ -296,6 +305,15 @@ mod tests {
                 let value = title.to_string().unwrap();
                 CoTaskMemFree(Some(title.0.cast()));
                 assert_eq!(value, Intent::ZipFolder.title_for(dir));
+                let seven: IExplorerCommand = Verb(Intent::Seven).into();
+                for (items, path) in [(&folder, dir), (&file, exe.as_path())] {
+                    assert_eq!(seven.GetState(items, false)?, ECS_ENABLED.0 as u32);
+                    let title = seven.GetTitle(items)?;
+                    let value = title.to_string().unwrap();
+                    CoTaskMemFree(Some(title.0.cast()));
+                    assert_eq!(value, Intent::Seven.title_for(path));
+                }
+                assert_eq!(seven.GetState(None, false)?, ECS_HIDDEN.0 as u32);
                 Ok(())
             })();
             OleUninitialize();
