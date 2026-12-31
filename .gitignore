@@ -43,3 +43,13 @@
 target/
 dist/
 __pycache__/
+
+# Standalone GitHub Pages site. Publish only website/public.
+!/website/README.md
+!/website/deploy.ps1
+!/website/public/*.html
+!/website/public/*.css
+!/website/public/*.js
+!/website/public/.nojekyll
+!/website/public/assets/*.png
+!/website/public/assets/*.svg
