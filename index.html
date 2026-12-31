@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="轻匣 QingBox 是免费开源的 Windows 压缩与解压工具。右键压缩 ZIP 和 7Z，批量解压 RAR 等多种格式，支持文件预览、加密和分卷。">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="canonical" href="https://young0081.github.io/QingBox/">
+  <meta property="og:title" content="轻匣 QingBox · Windows 压缩与解压工具">
+  <meta property="og:description" content="右键打包，批量解压。免费开源，文件留在本机。">
+  <meta property="og:image" content="https://young0081.github.io/QingBox/assets/unpack.png">
+  <meta property="og:url" content="https://young0081.github.io/QingBox/">
+  <meta property="og:type" content="website">
+  <title>轻匣 QingBox · 免费开源的 Windows 压缩与解压工具</title>
+  <link rel="icon" type="image/png" href="assets/qingbox.png">
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip" href="#main">跳至主要内容</a>
+  <header class="header">
+    <div class="wrap bar">
+      <a class="brand" href="#top" aria-label="轻匣 QingBox 首页">
+        <img src="assets/qingbox.png" width="38" height="38" alt="">轻匣 <span>QingBox</span>
+      </a>
+      <nav id="nav" aria-label="网站导航">
+        <a href="#features">功能介绍</a><a href="#performance">性能实测</a><a href="#downloads">下载中心</a><a href="#faq">常见问题</a>
+      </nav>
+      <div class="tools">
+        <a class="github" href="https://github.com/young0081/QingBox" aria-label="GitHub 源码仓库"><svg class="icon i-github" aria-hidden="true"><use href="assets/icons.svg#github"/></svg><span>GitHub</span><svg class="icon i-out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
+        <button type="button" class="icon-btn" id="theme" aria-label="切换外观" hidden><svg class="icon i-moon" aria-hidden="true"><use href="assets/icons.svg#moon"/></svg><svg class="icon i-sun" aria-hidden="true"><use href="assets/icons.svg#sun"/></svg></button>
+        <button type="button" class="icon-btn" id="menu" aria-label="打开导航" aria-expanded="false" aria-controls="nav" hidden><svg class="icon i-menu" aria-hidden="true"><use href="assets/icons.svg#menu"/></svg><svg class="icon i-close" aria-hidden="true"><use href="assets/icons.svg#close"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="wrap intro">
+        <div class="pitch">
+          <h1>轻匣 <span>QingBox</span></h1>
+          <p class="tagline">轻量开源的 Windows 压缩工具</p>
+          <p class="description">右键打包 ZIP 和 7Z，批量解压 RAR 等多种格式。<br>所有文件都在本机处理，离线也能用。</p>
+          <div class="cta">
+            <a class="btn primary" data-asset="setup" href="https://github.com/young0081/QingBox/releases/download/v1.0.5/QingBox-Setup.exe"><svg class="icon i-windows" aria-hidden="true"><use href="assets/icons.svg#windows"/></svg>下载 Windows 版</a>
+            <a class="btn secondary" data-asset="portable" href="https://github.com/young0081/QingBox/releases/download/v1.0.5/QingBox-1.0.5-x64-portable.zip"><svg class="icon i-download" aria-hidden="true"><use href="assets/icons.svg#download"/></svg>下载便携版</a>
+          </div>
+          <div class="meta"><span data-version>v1.0.5</span><i></i>Windows x64<i></i><span data-size="setup">17.0 MiB</span><a href="#updates">更新日志 <svg class="icon i-right" aria-hidden="true"><use href="assets/icons.svg#right"/></svg></a></div>
+        </div>
+        <div class="stage" aria-hidden="true">
+          <div class="art">
+            <div class="orbit one"></div><div class="orbit two"></div>
+            <div class="shine s1"></div><div class="shine s2"></div><div class="shine s3"></div>
+            <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div>
+            <div class="doc zip"><span>ZIP</span></div>
+            <div class="doc seven"><span>7Z</span></div>
+            <div class="doc rar"><span>RAR</span></div>
+            <img class="product" src="assets/unpack.png" width="512" height="512" fetchpriority="high" alt="">
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="highlights" aria-label="主要特点">
+      <div class="wrap benefits">
+        <div><svg class="icon i-bolt" aria-hidden="true"><use href="assets/icons.svg#bolt"/></svg><div><h2>多核并行</h2><p>充分利用多核处理器</p></div></div>
+        <div><svg class="icon i-layers" aria-hidden="true"><use href="assets/icons.svg#layers"/></svg><div><h2>批量解压</h2><p>一次处理多个压缩包</p></div></div>
+        <div><svg class="icon i-cursor" aria-hidden="true"><use href="assets/icons.svg#cursor"/></svg><div><h2>右键直达</h2><p>在资源管理器里操作</p></div></div>
+        <div><svg class="icon i-shield" aria-hidden="true"><use href="assets/icons.svg#shield"/></svg><div><h2>本地处理</h2><p>无需上传，也无需登录</p></div></div>
+      </div>
+    </section>
+
+    <section id="features" class="section showcase">
+      <div class="wrap feature-layout">
+        <div class="feature-text">
+          <h2>打开压缩包，<br>先看再解压。</h2>
+          <div class="steps">
+            <details open data-shot="home">
+              <summary>拖入文件，直接浏览 <svg class="icon i-down" aria-hidden="true"><use href="assets/icons.svg#down"/></svg></summary>
+              <p>把压缩包拖进轻匣，按目录查看或按文件名搜索。选中需要的条目，就能单独解压。</p>
+            </details>
+            <details data-shot="preview">
+              <summary>双击预览图片和文本 <svg class="icon i-down" aria-hidden="true"><use href="assets/icons.svg#down"/></svg></summary>
+              <p>想找一张封面或一份说明文档？双击条目即可只读预览，确认后再保存到本机。</p>
+            </details>
+            <details data-shot="preferences">
+              <summary>记住你的使用习惯 <svg class="icon i-down" aria-hidden="true"><use href="assets/icons.svg#down"/></svg></summary>
+              <p>设置常用压缩格式、目录浏览方式和重名处理规则。默认自动编号，原文件保留。</p>
+            </details>
+          </div>
+        </div>
+        <div class="screen">
+          <picture data-screen="home">
+            <source media="(prefers-color-scheme: dark)" srcset="assets/home-dark.png">
+            <img src="assets/home-light.png" width="900" height="570" loading="lazy" alt="轻匣主窗口，可拖入压缩包或选择文件">
+          </picture>
+          <img data-screen="preview" src="assets/preview.png" width="900" height="570" loading="lazy" hidden alt="在压缩包中预览封面图片">
+          <img data-screen="preferences" src="assets/preferences.png" width="900" height="570" loading="lazy" hidden alt="轻匣偏好设置中的重名处理与默认压缩格式">
+        </div>
+      </div>
+      <div class="wrap formats">
+        <h3>格式支持</h3>
+        <div><strong>压缩与解压</strong><span>ZIP、7Z、TAR、TAR.GZ、TAR.ZST</span></div>
+        <div><strong>浏览与解压</strong><span>RAR、CAB、ISO、WIM、GZ、XZ、JAR、APK 等</span></div>
+        <a class="link" href="https://github.com/young0081/QingBox#格式支持">完整列表 <svg class="icon i-out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
+      </div>
+    </section>
+
+    <section id="performance" class="section soft">
+      <div class="wrap performance">
+        <div>
+          <h2>同一份项目，<br>压缩要多久？</h2>
+          <p class="copy">用包含编译产物的 Rust 项目实测。共 43,394 个文件，原始大小 19.14 GiB，两种格式都通过了完整性检查。</p>
+          <details class="method">
+            <summary>查看测试条件 <svg class="icon i-down" aria-hidden="true"><use href="assets/icons.svg#down"/></svg></summary>
+            <p>2026 年 12 月 31 日，Windows x64，AMD Ryzen AI 7 H 350（8 核 16 线程）。使用轻匣 v1.0.5-dev.2 与 Bandizip 8.03 Beta 命令行默认档对比。</p>
+            <p>计时从启动进程到归档写入完成，含扫描，不含校验。未清空系统缓存。每项为一次测量，具体结果随文件、内存和硬件而变。</p>
+            <p>两份轻匣归档的解压内容均已与原文件逐一核对 SHA-256。压缩 7Z 时，轻匣进程的内存峰值为 3,199 MiB，Bandizip 为 2,485 MiB。</p>
+          </details>
+        </div>
+        <div class="chart">
+          <div class="chart-top">
+            <h3>压缩耗时与体积</h3>
+            <div class="switch" role="group" aria-label="选择压缩格式" hidden>
+              <button aria-pressed="true" data-chart="seven">7Z</button><button aria-pressed="false" data-chart="zip">ZIP</button>
+            </div>
+          </div>
+          <div class="chart-head"><span>耗时越短越好</span><span>压缩包大小</span></div>
+          <div class="series" id="seven" aria-label="7Z 压缩结果">
+            <div class="row"><strong>轻匣 · 7Z 标准</strong><span>3,482.24 MiB</span></div>
+            <div class="meter"><span style="--bar:57.75%">275.43 秒</span></div>
+            <div class="row"><strong>Bandizip · 7Z 默认</strong><span>3,726.43 MiB</span></div>
+            <div class="meter baseline"><span>476.96 秒</span></div>
+            <p>这次少用 <b>201.54 秒</b>，压缩包小了 <b>244.19 MiB</b>。</p>
+          </div>
+          <div class="series" id="zip" aria-label="ZIP 压缩结果">
+            <div class="row"><strong>轻匣 · ZIP 快速</strong><span>6,827.28 MiB</span></div>
+            <div class="meter"><span style="--bar:73.66%">54.94 秒</span></div>
+            <div class="row"><strong>Bandizip · ZIP 默认</strong><span>6,845.66 MiB</span></div>
+            <div class="meter baseline"><span>74.59 秒</span></div>
+            <p>这次少用 <b>19.65 秒</b>，压缩包小了 <b>18.38 MiB</b>。</p>
+          </div>
+          <small>轻匣 v1.0.5-dev.2 与 Bandizip 8.03 Beta，命令行单次实测。</small>
+        </div>
+      </div>
+    </section>
+
+    <section id="downloads" class="section">
+      <div class="wrap">
+        <div class="section-top">
+          <h2>下载轻匣</h2>
+          <a class="link" href="https://github.com/young0081/QingBox/releases">历史版本 <svg class="icon i-out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
+        </div>
+        <p class="copy download-note">适用于 Windows x64 · <span data-version>v1.0.5</span> 正式版 <time data-date datetime="2026-12-31">2026 年 12 月 31 日</time></p>
+        <div class="packages">
+          <article>
+            <h3><svg class="icon i-windows" aria-hidden="true"><use href="assets/icons.svg#windows"/></svg>安装版</h3>
+            <p>需要 Windows 11 一级右键菜单，或希望直接升级已有版本，选择安装版。</p>
+            <a class="btn primary" data-asset="setup" href="https://github.com/young0081/QingBox/releases/download/v1.0.5/QingBox-Setup.exe"><svg class="icon i-download" aria-hidden="true"><use href="assets/icons.svg#download"/></svg>下载安装版 <span data-size="setup">17.0 MiB</span></a>
+            <details class="hash">
+              <summary>查看 SHA-256 <svg class="icon i-down" aria-hidden="true"><use href="assets/icons.svg#down"/></svg></summary>
+              <div><code data-sha="setup">fef768b5f01150d386bfb155600592f277a1933590ea764a5ddf05e1ff7b7a73</code><button aria-label="复制安装版 SHA-256" class="icon-btn" hidden><svg class="icon i-copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg></button></div>
+            </details>
+          </article>
+          <article>
+            <h3><svg class="icon i-layers" aria-hidden="true"><use href="assets/icons.svg#layers"/></svg>便携版</h3>
+            <p>解压后运行 QingBox.exe 即可使用。内含命令行工具，可手动启用经典右键菜单。</p>
+            <a class="btn secondary" data-asset="portable" href="https://github.com/young0081/QingBox/releases/download/v1.0.5/QingBox-1.0.5-x64-portable.zip"><svg class="icon i-download" aria-hidden="true"><use href="assets/icons.svg#download"/></svg>下载便携版 <span data-size="portable">7.8 MiB</span></a>
+            <details class="hash">
+              <summary>查看 SHA-256 <svg class="icon i-down" aria-hidden="true"><use href="assets/icons.svg#down"/></svg></summary>
+              <div><code data-sha="portable">c55732a077b3d7c5bff7c1bc77ccfd65f1a55719cb99bf11f11ab0568bf813c8</code><button aria-label="复制便携版 SHA-256" class="icon-btn" hidden><svg class="icon i-copy" aria-hidden="true"><use href="assets/icons.svg#copy"/></svg></button></div>
+            </details>
+          </article>
+        </div>
+        <p class="caution"><span id="signing-note">v1.0.5 未做 Windows 代码签名，系统可能提示未知发布者。</span>可下载 <a data-asset="sums" href="https://github.com/young0081/QingBox/releases/download/v1.0.5/SHA256SUMS.txt">SHA-256 校验清单</a> 核对文件是否完整。</p>
+        <div id="updates">
+          <div><h3>更新日志 <span data-version>v1.0.5</span></h3><p id="release-summary">右键单个文件或文件夹，就能直接压缩为 7Z。本次也改进了 7Z 和 ZIP 的压缩体积，修复了部分 Windows 项目在压缩后段误报源文件变化的问题。</p></div>
+          <a class="link" id="release-page" href="https://github.com/young0081/QingBox/releases/tag/v1.0.5">完整更新日志 <svg class="icon i-out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="section soft">
+      <div class="wrap faq">
+        <div>
+          <h2>常见问题</h2>
+          <p class="copy"><a class="link" href="https://github.com/young0081/QingBox/blob/main/docs/使用说明.txt">阅读使用说明 <svg class="icon i-out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a></p>
+        </div>
+        <div class="questions">
+          <details><summary>轻匣免费吗？文件会上传吗？ <svg class="icon i-down" aria-hidden="true"><use href="assets/icons.svg#down"/></svg></summary>
+            <p>轻匣采用 MIT 许可证，免费开源。压缩、预览和解压在本机完成，使用这些功能无需注册账号或连接网络。</p>
+          </details>
+          <details><summary>怎样从旧版升级？ <svg class="icon i-down" aria-hidden="true"><use href="assets/icons.svg#down"/></svg></summary>
+            <p>退出轻匣，运行新版安装程序，核对版本与原路径后选择「立即更新」。已启用的菜单和偏好设置会保留。便携版可在退出后替换同一目录下的程序文件。</p>
+          </details>
+          <details><summary>右键菜单里找不到轻匣怎么办？ <svg class="icon i-down" aria-hidden="true"><use href="assets/icons.svg#down"/></svg></summary>
+            <p>安装版可在「右键菜单」中启用「Win11 一级菜单」，按系统提示授权后重新打开资源管理器窗口。便携版可启用或更新经典菜单，再按 Shift+F10 查看。</p>
+          </details>
+          <details><summary>7Z 标准档和快速档怎么选？ <svg class="icon i-down" aria-hidden="true"><use href="assets/icons.svg#down"/></svg></summary>
+            <p>备份项目时可选标准档，通常能得到更小的压缩包，但处理大目录时可能用到数 GiB 内存。想优先节省时间或内存，可在「用轻匣压缩…」中选择 7Z 快速档。</p>
+          </details>
+          <details><summary>可以创建加密包和分卷吗？ <svg class="icon i-down" aria-hidden="true"><use href="assets/icons.svg#down"/></svg></summary>
+            <p>可以。ZIP 和 7Z 都支持密码与分卷。ZIP 保护内容，7Z 同时保护文件名。解压时请把所有分卷放在一起，打开 .001 首卷。轻匣不会保存密码。</p>
+          </details>
+          <details><summary>如何核对下载文件？ <svg class="icon i-down" aria-hidden="true"><use href="assets/icons.svg#down"/></svg></summary>
+            <p>在下载目录打开 PowerShell，执行下面的命令，将输出与下载区同一文件的 SHA-256 逐字核对。核对便携版时请替换文件名。校验值不能代替发布者签名。</p>
+            <code>Get-FileHash -Algorithm SHA256 .\QingBox-Setup.exe</code>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap footer">
+      <a class="brand" href="#top"><img src="assets/qingbox.png" width="32" height="32" alt="">轻匣 <span>QingBox</span></a>
+      <a href="https://github.com/young0081/QingBox/blob/main/LICENSE">MIT 许可证</a>
+      <a href="https://github.com/young0081/QingBox/issues">反馈问题</a>
+      <a href="https://afdian.com/a/qnqinghe" class="support"><svg class="icon i-heart" aria-hidden="true"><use href="assets/icons.svg#heart"/></svg>赞助开发</a>
+      <a href="https://github.com/young0081/QingBox">GitHub <svg class="icon i-out" aria-hidden="true"><use href="assets/icons.svg#out"/></svg></a>
+      <a class="icon-btn" href="#top" aria-label="回到顶部"><svg class="icon i-up" aria-hidden="true"><use href="assets/icons.svg#up"/></svg></a>
+    </div>
+  </footer>
+  <div role="status" aria-live="polite" id="notice"></div>
+</body>
+</html>
