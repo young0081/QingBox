@@ -47,6 +47,45 @@ document.addEventListener("keydown", event => {
 });
 matchMedia("(max-width: 820px)").addEventListener("change", () => toggleMenu(false));
 
+// All content starts visible. Only the first visit to each section triggers its entrance.
+const stage = one(".stage");
+const motion = one("#motion");
+const pointerMotion = matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+function resetPosition() {
+  stage.style.removeProperty("--mx");
+  stage.style.removeProperty("--my");
+}
+motion.hidden = false;
+motion.addEventListener("click", () => {
+  const paused = stage.classList.toggle("paused");
+  motion.setAttribute("aria-label", paused ? "播放插画动画" : "暂停插画动画");
+  resetPosition();
+});
+stage.addEventListener("pointermove", event => {
+  if (!pointerMotion.matches || event.pointerType !== "mouse" || stage.classList.contains("paused")) return;
+  const box = stage.getBoundingClientRect();
+  stage.style.setProperty("--mx", ((event.clientX - box.left) / box.width - 0.5) * 26 + "px");
+  stage.style.setProperty("--my", ((event.clientY - box.top) / box.height - 0.5) * 20 + "px");
+});
+stage.addEventListener("pointerleave", resetPosition);
+pointerMotion.addEventListener("change", resetPosition);
+
+if ("IntersectionObserver" in window) {
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.target === stage) {
+        stage.classList.toggle("offscreen", !entry.isIntersecting);
+      } else if (entry.isIntersecting) {
+        entry.target.classList.add("arrived");
+        observer.unobserve(entry.target);
+      }
+    }
+  });
+  for (const element of all(".stage, .benefits, .feature-layout, .formats, .chart, .packages, .faq")) {
+    observer.observe(element);
+  }
+}
+
 const steps = all("[data-shot]");
 for (const step of steps) {
   step.addEventListener("toggle", () => {
@@ -61,6 +100,7 @@ for (const step of steps) {
 }
 
 function selectFormat(format) {
+  one(".switch").dataset.selected = format;
   for (const button of all("[data-chart]")) {
     const selected = button.dataset.chart === format;
     button.setAttribute("aria-pressed", String(selected));
